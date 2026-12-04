@@ -1,0 +1,21 @@
+Copyright (c) 2026 Juan Manuel Alderete Núñez. All rights reserved.
+
+This source code is published for viewing and evaluation purposes only.
+No permission is granted to use, copy, modify, merge, publish, distribute,
+sublicense or sell copies of this software, in whole or in part, without
+the prior written permission of the copyright holder.
+
+Third-party components (Qt/PySide6, mpv/libmpv, FFmpeg, Python) are not
+included in this repository and remain under their own licenses.
+
+---
+
+Copyright (c) 2026 Juan Manuel Alderete Núñez. Todos los derechos reservados.
+
+Este código se publica sólo para que se pueda ver y evaluar. No se otorga
+permiso para usarlo, copiarlo, modificarlo, publicarlo, distribuirlo,
+sublicenciarlo ni venderlo, total o parcialmente, sin autorización previa
+y por escrito del titular.
+
+Los componentes de terceros (Qt/PySide6, mpv/libmpv, FFmpeg, Python) no
+están incluidos en este repositorio y mantienen sus propias licencias.

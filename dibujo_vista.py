@@ -1,0 +1,535 @@
+"""Dibujos de Firu Player 2.0: cómo se ven (Qt).
+
+- paint_ops(): LA rutina que dibuja los trazos. La usan la pantalla y la exportación (así salen iguales).
+- render_image(): un dibujo a QImage transparente de W×H (para exportar con FFmpeg).
+- DrawLayer: capa transparente encima del video (hija del VideoWidget, como los botones superpuestos de la 1.1).
+  Sólo pinta con el video en pausa. En modo dibujo recibe el mouse; en modo video lo deja pasar.
+- ToolPalette: herramientas (izquierda). NotesPanel: panel lateral de notas (derecha).
+"""
+from __future__ import annotations
+
+import math
+import sys
+
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen,
+                           QPainterPathStroker)
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QColorDialog, QComboBox, QFrame, QGridLayout, QHBoxLayout,
+                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QSlider,
+                               QToolButton, QVBoxLayout, QWidget)
+
+from dibujos import TEXT_SIZES, Dibujo
+from idioma import _, tr
+
+COLORS = ("#ff3b30", "#ffcc00", "#34c759", "#00c7ff", "#3478f6", "#ffffff", "#000000")
+FONT_FAMILY = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
+
+
+def contrast(color: str) -> QColor:
+    """Color del reborde: el contrario de la letra (blanco si es oscura, negro si es clara)."""
+    c = QColor(color)
+    lum = 0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()
+    return QColor("#ffffff") if lum < 140 else QColor("#000000")
+
+
+def text_path(op, scale: float) -> QPainterPath:
+    _k, _color, size, _outline, x, y, text = op
+    f = QFont(FONT_FAMILY)
+    f.setPixelSize(max(4, int(round(size * scale))))
+    f.setBold(True)
+    path = QPainterPath()
+    path.addText(QPointF(x * scale, y * scale + QFontMetricsF(f).ascent()), f, text)
+    return path
+
+
+def arrow_path(p1: QPointF, p2: QPointF, width: float) -> QPainterPath:
+    path = QPainterPath(p1)
+    path.lineTo(p2)
+    ang = math.atan2(p2.y() - p1.y(), p2.x() - p1.x())
+    head = max(10.0, width * 4)
+    for da in (math.radians(155), math.radians(-155)):
+        path.moveTo(p2)
+        path.lineTo(p2 + QPointF(math.cos(ang + da) * head, math.sin(ang + da) * head))
+    return path
+
+
+def paint_ops(p: QPainter, ops, scale: float):
+    """Dibujar los trazos sobre una imagen transparente. scale = ancho de la película en píxeles (las coordenadas
+    están divididas por el ancho). El painter ya tiene puesto el corrimiento al rincón del video."""
+    p.setRenderHint(QPainter.Antialiasing, True)
+    p.setRenderHint(QPainter.TextAntialiasing, True)
+    for op in ops:
+        k = op[0]
+        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        if k in ("lapiz", "goma"):
+            if k == "lapiz":
+                color, width, pts = QColor(op[1]), op[2], op[3]
+            else:
+                p.setCompositionMode(QPainter.CompositionMode_Clear)
+                color, width, pts = QColor(0, 0, 0), op[1], op[2]
+            w = max(1.0, width * scale)
+            pen = QPen(color, w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            if len(pts) == 1:
+                x, y = pts[0]
+                p.drawPoint(QPointF(x * scale, y * scale))
+            else:
+                path = QPainterPath(QPointF(pts[0][0] * scale, pts[0][1] * scale))
+                for x, y in pts[1:]:
+                    path.lineTo(QPointF(x * scale, y * scale))
+                p.drawPath(path)
+        elif k == "flecha":
+            color, width, (x1, y1, x2, y2) = QColor(op[1]), op[2], op[3]
+            w = max(1.0, width * scale)
+            p.setPen(QPen(color, w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(arrow_path(QPointF(x1 * scale, y1 * scale), QPointF(x2 * scale, y2 * scale), w))
+        elif k == "texto":
+            path = text_path(op, scale)
+            if op[3]:                                   # reborde del color contrario
+                ow = max(2.0, op[2] * scale * 0.16)
+                p.setPen(QPen(contrast(op[1]), ow, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.setBrush(Qt.NoBrush)
+                p.drawPath(path)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(QColor(op[1])))
+            p.drawPath(path)
+    p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+
+
+def render_image(d: Dibujo, w: int, h: int) -> QImage:
+    """El dibujo a una imagen transparente de w×h (con su transparencia aplicada), para exportar."""
+    layer = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+    layer.fill(Qt.transparent)
+    p = QPainter(layer)
+    paint_ops(p, d.ops, float(w))
+    p.end()
+    if d.opacidad >= 0.999:
+        return layer
+    out = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.setOpacity(d.opacidad)
+    p.drawImage(0, 0, layer)
+    p.end()
+    return out
+
+
+# =========================================================================== capa sobre el video
+class DrawLayer(QWidget):
+    """Encima del VideoWidget. El dueño (la ventana) le da: el dibujo del cuadro, el rectángulo de la imagen y
+    qué hacer con los trazos nuevos."""
+    stroke_done = Signal(object)          # un trazo terminado (op)
+    pan_by = Signal(QPoint)               # arrastrar con el botón del medio / derecho
+    zoom_at = Signal(float, QPoint)       # rueda
+    reset_zoom = Signal()
+
+    def __init__(self, parent, win):
+        super().__init__(parent)
+        self.win = win
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self.setMouseTracking(True)
+        self.drawing: Dibujo | None = None        # el del cuadro actual (None: no se muestra nada)
+        self.preview_opacity: float | None = None
+        self.active = False                       # modo dibujo
+        self._pts: list[tuple[float, float]] = []
+        self._arrow: tuple[float, float, float, float] | None = None
+        self._pan_from: QPoint | None = None
+        self._pan_moved = False
+        self.editor: QLineEdit | None = None
+
+    # --- coordenadas: pantalla <-> imagen (dividido por el ancho de la película) ---
+    def video_rect(self) -> QRectF:
+        v = self.win.video
+        fw, fh = v._fit_size()
+        s = 2 ** v.zoom
+        vw, vh = fw * s, fh * s
+        cx = v.width() / 2 + v.pan_x * vw
+        cy = v.height() / 2 + v.pan_y * vh
+        return QRectF(cx - vw / 2, cy - vh / 2, vw, vh)
+
+    def to_image(self, p: QPointF) -> tuple[float, float]:
+        r = self.video_rect()
+        return (p.x() - r.left()) / r.width(), (p.y() - r.top()) / r.width()
+
+    def set_active(self, on: bool):
+        self.active = on
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, not on)
+        self.setCursor(Qt.CrossCursor if on else Qt.ArrowCursor)
+        if not on:
+            self._cancel_text()
+        self.update()
+
+    # --- pintar ---
+    def paintEvent(self, _e):
+        ops = list(self.drawing.ops) if self.drawing else []
+        tool = self.win.tool
+        if self._pts:
+            if tool == "goma":
+                ops.append(("goma", self.win.stroke_width(), tuple(self._pts)))
+            else:
+                ops.append(("lapiz", self.win.color, self.win.stroke_width(), tuple(self._pts)))
+        if self._arrow:
+            ops.append(("flecha", self.win.color, self.win.stroke_width(), self._arrow))
+        if not ops:
+            return
+        r = self.video_rect()
+        dpr = self.devicePixelRatioF()
+        img = QImage(QSize(int(self.width() * dpr), int(self.height() * dpr)), QImage.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(dpr)
+        img.fill(Qt.transparent)
+        p = QPainter(img)
+        p.setClipRect(r)
+        p.translate(r.topLeft())
+        paint_ops(p, ops, r.width())
+        p.end()
+        p = QPainter(self)
+        op = self.preview_opacity if self.preview_opacity is not None else (
+            self.drawing.opacidad if self.drawing else 1.0)
+        p.setOpacity(op)
+        p.drawImage(0, 0, img)
+        p.end()
+
+    # --- mouse (sólo en modo dibujo) ---
+    def mousePressEvent(self, e):
+        pos = e.position()
+        if e.button() in (Qt.MiddleButton, Qt.RightButton):
+            self._pan_from = pos.toPoint()
+            self._pan_moved = False
+            self.setCursor(Qt.ClosedHandCursor)
+            return
+        if e.button() != Qt.LeftButton:
+            return
+        if not self.video_rect().contains(pos) and self.win.tool != "texto":
+            return
+        tool = self.win.tool
+        if tool in ("lapiz", "goma"):
+            self._pts = [self.to_image(pos)]
+        elif tool == "flecha":
+            x, y = self.to_image(pos)
+            self._arrow = (x, y, x, y)
+        elif tool == "texto":
+            self._start_text(pos.toPoint())
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        pos = e.position()
+        if self._pan_from is not None:
+            d = pos.toPoint() - self._pan_from
+            if d.manhattanLength() > 2:
+                self._pan_moved = True
+            self._pan_from = pos.toPoint()
+            self.pan_by.emit(d)
+            return
+        if self._pts:
+            x, y = self.to_image(pos)
+            lx, ly = self._pts[-1]
+            if abs(x - lx) + abs(y - ly) > 0.0008:
+                self._pts.append((x, y))
+                self.update()
+        elif self._arrow:
+            x1, y1 = self._arrow[:2]
+            self._arrow = (x1, y1) + self.to_image(pos)
+            self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self._pan_from is not None and e.button() in (Qt.MiddleButton, Qt.RightButton):
+            if not self._pan_moved and e.button() == Qt.MiddleButton:
+                self.reset_zoom.emit()
+            self._pan_from = None
+            self.setCursor(Qt.CrossCursor)
+            return
+        if e.button() != Qt.LeftButton:
+            return
+        if self._pts:
+            pts, self._pts = tuple(self._pts), []
+            tool = self.win.tool
+            self.stroke_done.emit(("goma", self.win.stroke_width(), pts) if tool == "goma" else
+                                  ("lapiz", self.win.color, self.win.stroke_width(), pts))
+        elif self._arrow:
+            a, self._arrow = self._arrow, None
+            if abs(a[2] - a[0]) + abs(a[3] - a[1]) > 0.003:
+                self.stroke_done.emit(("flecha", self.win.color, self.win.stroke_width(), a))
+        self.update()
+
+    def wheelEvent(self, e):
+        steps = e.angleDelta().y() / 120.0
+        if steps:
+            self.zoom_at.emit(steps, e.position().toPoint())
+        e.accept()
+
+    # --- texto: un campo en el lugar del clic; Enter lo fija (y ya no se edita), Esc lo cancela ---
+    def _start_text(self, at: QPoint):
+        self._cancel_text()
+        x, y = self.to_image(QPointF(at))
+        ed = QLineEdit(self)
+        ed.setObjectName("drawText")
+        size = TEXT_SIZES[self.win.text_size] * self.video_rect().width()
+        f = QFont(FONT_FAMILY)
+        f.setPixelSize(max(10, int(size)))
+        f.setBold(True)
+        ed.setFont(f)
+        ed.setStyleSheet(f"QLineEdit#drawText {{ color: {self.win.color}; background: rgba(0,0,0,90); "
+                         f"border: 1px dashed #ffffff; padding: 0; }}")
+        ed.setPlaceholderText(_("Escribí y apretá Enter"))
+        ed.move(at)
+        ed.resize(max(220, int(size * 10)), int(size * 1.5) + 6)
+        ed.show()
+        ed.setFocus()
+        ed.returnPressed.connect(lambda: self._commit_text(x, y))
+        ed.installEventFilter(self)
+        self.editor = ed
+        self.text_key = self.win._draw_key()      # si cambia de cuadro antes de Enter, el texto se cancela
+
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if obj is self.editor and ev.type() in (QEvent.ShortcutOverride, QEvent.KeyPress) \
+                and ev.key() in (Qt.Key_Escape, Qt.Key_Tab):
+            if ev.type() == QEvent.ShortcutOverride:
+                ev.accept()                  # que Esc / Tab no vayan a los atajos de la ventana
+                return True
+            if ev.key() == Qt.Key_Escape:
+                self._cancel_text()
+            else:
+                self.editor.returnPressed.emit()
+            return True
+        return False
+
+    def _commit_text(self, x: float, y: float):
+        ed = self.editor
+        if ed is None:
+            return
+        text = ed.text().strip()
+        self._cancel_text()
+        if text:
+            self.stroke_done.emit(("texto", self.win.color, TEXT_SIZES[self.win.text_size],
+                                   bool(self.win.text_outline), x, y, text))
+
+    def _cancel_text(self):
+        if self.editor is not None:
+            self.editor.removeEventFilter(self)
+            self.editor.deleteLater()
+            self.editor = None
+            self.win.setFocus()
+
+
+# =========================================================================== paleta
+class ToolPalette(QFrame):
+    """Herramientas del modo dibujo. Le avisa a la ventana con las señales."""
+    tool_changed = Signal(str)
+    color_changed = Signal(str)
+    opacity_preview = Signal(float)
+    opacity_set = Signal(float)
+
+    def __init__(self, win, parent=None):
+        super().__init__(parent)
+        self.win = win
+        self.setObjectName("palette")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(6)
+        t = QLabel(_("Dibujo"))
+        t.setObjectName("palTitle")
+        lay.addWidget(t)
+        self.group = QButtonGroup(self)
+        grid = QGridLayout()
+        grid.setSpacing(3)
+        for i, (key, label) in enumerate((("lapiz", _("Lápiz")), ("goma", _("Goma")), ("flecha", _("Flecha")),
+                                          ("texto", _("Texto")))):
+            b = QToolButton(text=label, checkable=True)
+            b.setObjectName("palTool")
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setMinimumWidth(62)
+            self.group.addButton(b)
+            b.clicked.connect(lambda _=False, k=key: self.tool_changed.emit(k))
+            grid.addWidget(b, i // 2, i % 2)
+            if key == win.tool:
+                b.setChecked(True)
+        lay.addLayout(grid)
+        cg = QGridLayout()
+        cg.setSpacing(3)
+        self.swatches = []
+        for i, c in enumerate(COLORS):
+            b = QToolButton()
+            b.setObjectName("swatch")
+            b.setCheckable(True)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setFixedSize(22, 22)
+            b.setStyleSheet(f"QToolButton#swatch {{ background: {c}; border: 2px solid #555; border-radius: 11px; }}"
+                            f"QToolButton#swatch:checked {{ border: 2px solid #ffffff; }}")
+            b.clicked.connect(lambda _=False, col=c: self.color_changed.emit(col))
+            cg.addWidget(b, i // 4, i % 4)
+            self.swatches.append((c, b))
+        other = QToolButton(text="…", toolTip=_("Otro color"))
+        other.setObjectName("palTool")
+        other.setFocusPolicy(Qt.NoFocus)
+        other.setFixedSize(22, 22)
+        other.clicked.connect(self._other_color)
+        cg.addWidget(other, 1, 3)
+        lay.addLayout(cg)
+        lay.addWidget(QLabel(_("Grosor")))
+        self.width = QSlider(Qt.Horizontal)
+        self.width.setRange(1, 40)
+        self.width.setValue(win.width_level)
+        self.width.setFocusPolicy(Qt.NoFocus)
+        self.width.valueChanged.connect(lambda v: setattr(win, "width_level", v))
+        lay.addWidget(self.width)
+        lay.addWidget(QLabel(_("Transparencia")))
+        self.opacity = QSlider(Qt.Horizontal)
+        self.opacity.setRange(10, 100)
+        self.opacity.setValue(100)
+        self.opacity.setFocusPolicy(Qt.NoFocus)
+        self.opacity.setToolTip(_("Del dibujo entero de este cuadro"))
+        self.opacity.valueChanged.connect(lambda v: self.opacity_preview.emit(v / 100))
+        self.opacity.sliderReleased.connect(lambda: self.opacity_set.emit(self.opacity.value() / 100))
+        lay.addWidget(self.opacity)
+        lay.addWidget(QLabel(_("Texto")))
+        self.size = QComboBox()
+        for lab in (_("Chico"), _("Mediano"), _("Grande"), _("Muy grande"), _("Enorme")):
+            self.size.addItem(lab)
+        self.size.setCurrentIndex(win.text_size)
+        self.size.setFocusPolicy(Qt.NoFocus)
+        self.size.currentIndexChanged.connect(lambda i: setattr(win, "text_size", i))
+        lay.addWidget(self.size)
+        self.outline = QCheckBox(_("Reborde"))
+        self.outline.setChecked(win.text_outline)
+        self.outline.setFocusPolicy(Qt.NoFocus)
+        self.outline.setToolTip(_("Borde del color contrario alrededor de las letras, para que se lean sobre "
+                                  "cualquier fondo"))
+        self.outline.toggled.connect(lambda on: setattr(win, "text_outline", on))
+        lay.addWidget(self.outline)
+        hint = QLabel(_("Tab: volver al video\nBotón del medio o derecho:\nmover la imagen"))
+        hint.setObjectName("palHint")
+        lay.addWidget(hint)
+        self.set_color(win.color)
+
+    def set_color(self, c: str):
+        for col, b in self.swatches:
+            b.setChecked(col.lower() == c.lower())
+
+    def set_opacity(self, o: float):
+        self.opacity.blockSignals(True)
+        self.opacity.setValue(int(round(o * 100)))
+        self.opacity.blockSignals(False)
+
+    def _other_color(self):
+        c = QColorDialog.getColor(QColor(self.win.color), self, _("Color del dibujo"))
+        if c.isValid():
+            self.color_changed.emit(c.name())
+
+
+# =========================================================================== panel de notas
+class NotesPanel(QFrame):
+    """Panel lateral: una fila por dibujo (cuadro y nota); la nota del cuadro actual se escribe abajo."""
+    go_to = Signal(int)                  # cuadro global
+    note_edited = Signal(object, str)    # (clave del dibujo: uid del tramo y cuadro en el original, nota)
+    delete_drawing = Signal()
+    WIDTH = 280
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("notes")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFixedWidth(self.WIDTH)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setSpacing(6)
+        t = QLabel(_("Notas y dibujos"))
+        t.setObjectName("palTitle")
+        lay.addWidget(t)
+        self.list = QListWidget()
+        self.list.setObjectName("notesList")
+        self.list.setWordWrap(True)
+        self.list.itemClicked.connect(lambda it: self.go_to.emit(int(it.data(Qt.UserRole))))
+        self.list.itemActivated.connect(lambda it: self.go_to.emit(int(it.data(Qt.UserRole))))
+        lay.addWidget(self.list, 1)
+        self.lbl = QLabel("")
+        self.lbl.setObjectName("palHint")
+        lay.addWidget(self.lbl)
+        self.edit = QPlainTextEdit()
+        self.edit.setObjectName("noteEdit")
+        self.edit.setPlaceholderText(_("Nota de este cuadro…"))
+        self.edit.setFixedHeight(96)
+        self.edit.setTabChangesFocus(True)     # Tab sigue siendo «modo dibujo»
+        self.edit.installEventFilter(self)
+        self._timer = QTimer(self, interval=600, singleShot=True, timeout=self._emit_note)
+        self.edit.textChanged.connect(self._typed)
+        lay.addWidget(self.edit)
+        row = QHBoxLayout()
+        self.b_del = QPushButton(_("Borrar dibujo"))
+        self.b_del.clicked.connect(self.delete_drawing)
+        row.addStretch()
+        row.addWidget(self.b_del)
+        lay.addLayout(row)
+        self._loading = False
+        self._frame: int | None = None
+        self._key = None
+        self._sig = None
+
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if obj is self.edit and ev.type() in (QEvent.ShortcutOverride, QEvent.KeyPress) and \
+                ev.key() == Qt.Key_Escape:
+            if ev.type() == QEvent.ShortcutOverride:
+                ev.accept()                  # Esc en la nota: sólo deja de escribir
+            else:
+                self.flush()
+                self.edit.clearFocus()
+            return True
+        return False
+
+    def _typed(self):
+        if not self._loading:            # sólo lo que escribe el usuario (no cuando el panel carga otra nota)
+            self._timer.start()
+
+    def _emit_note(self):
+        if not self._loading and self._key is not None:
+            self.note_edited.emit(self._key, self.edit.toPlainText())
+
+    def flush(self):
+        if self._timer.isActive():
+            self._timer.stop()
+            self._emit_note()
+
+    def refresh(self, items: list[tuple[int, object]], current_frame: int | None, current: Dibujo | None,
+                fmt_frame, current_key=None):
+        """items: [(cuadro global, Dibujo)]. fmt_frame(k) -> texto del cuadro. current_key: la clave del dibujo del
+        cuadro actual (la nota que se está escribiendo va a ESE dibujo aunque después cambie la película)."""
+        self._loading = True
+        sig = tuple((k, d.nota) for k, d in items)
+        if sig != self._sig:                 # rearmar la lista sólo si cambió algo
+            self._sig = sig
+            self.list.clear()
+            for k, d in items:
+                note = d.nota.strip().replace("\n", " ")
+                text = fmt_frame(k) + ("  ·  " + note if note else "  ·  " + _("(sin nota)"))
+                it = QListWidgetItem(text)
+                it.setData(Qt.UserRole, k)
+                self.list.addItem(it)
+        sel = next((self.list.item(i) for i in range(self.list.count())
+                    if self.list.item(i).data(Qt.UserRole) == current_frame), None)
+        if sel is not None:
+            self.list.setCurrentItem(sel)
+        else:
+            self.list.clearSelection()
+        if current_frame is None:
+            self.lbl.setText("")
+            self.edit.setEnabled(False)
+        else:
+            self.lbl.setText(tr("Cuadro {frame}", frame=fmt_frame(current_frame)))
+            self.edit.setEnabled(True)
+        text = current.nota if current else ""
+        if current_key != self._key:
+            self._loading = False
+            self.flush()                     # lo que se estaba escribiendo va al dibujo anterior
+            self._loading = True
+            self._frame = current_frame
+            self._key = current_key
+            self.edit.setPlainText(text)
+        elif self.edit.toPlainText() != text and not self._timer.isActive():
+            self.edit.setPlainText(text)     # cambió de afuera (deshacer, importar)
+        self.b_del.setEnabled(current is not None)
+        self._loading = False
