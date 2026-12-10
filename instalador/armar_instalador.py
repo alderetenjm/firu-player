@@ -15,7 +15,7 @@ except Exception:
 (src / "version_build.py").write_text(f'VERSION = "{VERSION}"\nBUILD = "{BUILD}"\nBUILD_TZ = "{BUILD_TZ}"\n', encoding="utf-8")
 files = ["firuplayer.py","edicion.py","formatos.py","miniaturas.py","whatsapp.py","tema.py","iconos.py",
          "idioma.py","textos_en.py","dibujos.py","dibujo_vista.py","bienvenida.py","diagnostico.py","version_build.py",
-         "icono.ico","icono.png","LEEME.md","requirements.txt"]
+         "icono.ico","icono.png","LEEME.md","requirements.txt","LICENSE","THIRD-PARTY-LICENSES.md"]
 buf = io.BytesIO()
 with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for f in files: z.write(src / f, f)
