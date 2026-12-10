@@ -67,7 +67,8 @@ jobs:
           $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d.*\.7z$' } | Select-Object -First 1
           Invoke-WebRequest $asset.browser_download_url -OutFile bin\mpv-dev.7z
           7z e bin\mpv-dev.7z -obin libmpv-2.dll -y | Out-Null
-          Invoke-WebRequest "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile bin\ffmpeg.zip
+          # FFmpeg: el build GPL de BtbN (GitHub; gyan.dev a veces da 503), el mismo de respaldo que usa el instalador
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile bin\ffmpeg.zip
           7z e bin\ffmpeg.zip -obin "*\bin\ffmpeg.exe" "*\bin\ffprobe.exe" -r -y | Out-Null
           # libmpv necesita vulkan-1.dll, que el runner no tiene (igual que armar_windows.ps1 y el instalador)
           if (-not (Test-Path "$env:WINDIR\System32\vulkan-1.dll")) {
