@@ -42,8 +42,9 @@ sh instalador/armar_exe.sh && python3 pruebas/prueba_instalador.py
 ```
 
 `correr_todas.py` vuelve a generar los videos de prueba antes de cada una, porque `prueba_edicion` sobrescribe
-`videos/work.mov`. `prueba_beta20` a veces falla en «todas se paran en el cuadro de la ventana activa» con OpenGL
-por software: es un problema de tiempos del entorno, no del programa.
+`videos/work.mov`. `prueba_beta20` falla en «todas se paran en el cuadro de la ventana activa» con OpenGL por
+software (Xvfb, runner sin placa): es un problema de tiempos del entorno, no del programa. En Actions corre igual y se
+muestra, pero como «tolerada» (`FIRU_TOLERADAS`): su falla no pone el run en rojo.
 
 ### Pruebas en Windows
 

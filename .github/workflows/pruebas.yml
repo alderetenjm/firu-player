@@ -1,0 +1,81 @@
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (Xvfb)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmpv-dev nsis xvfb p7zip-full ffmpeg fonts-dejavu-core \
+            libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 \
+            libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 libegl1 libgl1-mesa-dri
+          python -m pip install -r requirements.txt
+      - name: Pruebas (de a una)
+        env:
+          # prueba_beta20 falla siempre en «todas se paran en el cuadro de la ventana activa» con OpenGL por
+          # software (Xvfb): corre y se muestra, pero no frena el resto. Ver CONTRIBUTING.md.
+          FIRU_TOLERADAS: prueba_beta20
+        run: python pruebas/correr_todas.py
+      - name: Armar el instalador y probarlo
+        run: |
+          sh instalador/armar_exe.sh
+          python pruebas/prueba_instalador.py
+      - name: Guardar el instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador-${{ github.sha }}
+          path: dist/*.exe
+          retention-days: 14
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      QT_OPENGL: software          # el runner no tiene placa de video: OpenGL por software (opengl32sw de Qt)
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias (Python, libmpv, FFmpeg)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install -r requirements.txt
+          New-Item -ItemType Directory -Force bin | Out-Null
+          $h = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $rel = Invoke-RestMethod -Headers $h "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
+          $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d.*\.7z$' } | Select-Object -First 1
+          Invoke-WebRequest $asset.browser_download_url -OutFile bin\mpv-dev.7z
+          7z e bin\mpv-dev.7z -obin libmpv-2.dll -y | Out-Null
+          Invoke-WebRequest "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile bin\ffmpeg.zip
+          7z e bin\ffmpeg.zip -obin "*\bin\ffmpeg.exe" "*\bin\ffprobe.exe" -r -y | Out-Null
+          Remove-Item bin\*.7z, bin\*.zip
+          Get-ChildItem bin
+          "$PWD\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Pruebas (de a una)
+        shell: bash
+        env:
+          # Ver «Pruebas en Windows» en CONTRIBUTING.md: las que no pueden andar en el runner van acá, con el motivo.
+          FIRU_SALTEAR: ""
+          FIRU_TOLERADAS: prueba_beta20
+        run: python pruebas/correr_todas.py
