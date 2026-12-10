@@ -33,7 +33,7 @@ PRUEBAS = {
     "prueba_dibujos": [r"DIBUJOS OK"], "prueba_idioma": [r"IDIOMA OK"], "prueba_acerca": [],
     "prueba_girar": [], "prueba_bienvenida": [], "prueba_ventana30": [], "prueba_export_cps": [],
     "prueba_girar_export": [], "prueba_31": [], "prueba_32": [], "prueba_33": [], "prueba_34": [],
-    "prueba_beta20": [r"BETA20 OK"],
+    "prueba_beta20": [r"BETA20 OK"], "prueba_pagina": [r"PAGINA OK"],
 }
 MALAS = re.compile(r"\bFALLA\b|FALLARON")   # ojo: algunas pruebas muestran un Traceback a propósito
 TIEMPO_MAX = 300
