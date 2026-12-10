@@ -16,7 +16,7 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QImage, QPainte
                            QPainterPathStroker)
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QColorDialog, QComboBox, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QSlider,
-                               QToolButton, QVBoxLayout, QWidget)
+                               QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
 from dibujos import TEXT_SIZES, Dibujo
 from idioma import _, tr
@@ -427,6 +427,7 @@ class NotesPanel(QFrame):
     go_to = Signal(int)                  # cuadro global
     note_edited = Signal(object, str)    # (clave del dibujo: uid del tramo y cuadro en el original, nota)
     delete_drawing = Signal()
+    frames_changed = Signal(int)         # 3.4: cuántos cuadros dura cada nota al exportar
     WIDTH = 280
 
     def __init__(self, parent=None):
@@ -458,6 +459,26 @@ class NotesPanel(QFrame):
         self._timer = QTimer(self, interval=600, singleShot=True, timeout=self._emit_note)
         self.edit.textChanged.connect(self._typed)
         lay.addWidget(self.edit)
+        dur = QHBoxLayout()                  # 3.4: la duración de la nota, a mano (antes sólo en Preferencias)
+        dur.setSpacing(4)
+        tip = _("Cuántos cuadros dura cada nota como subtítulo en el video exportado y en el .srt. (Nota: en algunos "
+                "reproductores, como VLC, hace falta que dure más cuadros para que se vea al avanzar cuadro a cuadro.)")
+        lab = QLabel(_("Al exportar, cada nota dura"))
+        lab.setObjectName("palHint")
+        lab.setToolTip(tip)
+        self._loading_frames = False
+        self.frames = QSpinBox()
+        self.frames.setObjectName("noteFrames")
+        self.frames.setRange(1, 300)
+        self.frames.setValue(1)
+        self.frames.setSuffix(" " + _("cuadros"))
+        self.frames.setToolTip(tip)
+        self.frames.setFocusPolicy(Qt.ClickFocus)
+        self.frames.valueChanged.connect(lambda v: None if self._loading_frames else self.frames_changed.emit(v))
+        dur.addWidget(lab)
+        dur.addWidget(self.frames)
+        dur.addStretch()
+        lay.addLayout(dur)
         row = QHBoxLayout()
         self.b_del = QPushButton(_("Borrar dibujo"))
         self.b_del.clicked.connect(self.delete_drawing)
@@ -468,6 +489,12 @@ class NotesPanel(QFrame):
         self._frame: int | None = None
         self._key = None
         self._sig = None
+
+    def set_frames(self, n: int):
+        """Mostrar la duración guardada sin volver a avisar."""
+        self._loading_frames = True
+        self.frames.setValue(max(1, min(300, int(n or 1))))
+        self._loading_frames = False
 
     def eventFilter(self, obj, ev):
         from PySide6.QtCore import QEvent

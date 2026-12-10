@@ -1,7 +1,7 @@
 import base64, io, sys, time, zipfile
 from pathlib import Path
 src = Path(sys.argv[1]); out = Path(sys.argv[2])
-VERSION = "3.3 beta"
+VERSION = "3.4 beta"
 # fecha y hora de compilación (la muestra Ayuda → Acerca de). Siempre hora de Argentina; si no se puede, la hora local
 # y BUILD_TZ lo dice, para que Acerca de no afirme una zona que no es.
 BUILD_TZ = "America/Argentina/Buenos_Aires"

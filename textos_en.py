@@ -697,3 +697,19 @@ EN.update({
     "cuadro.)": "(Note: some players, like VLC, need it to last more frames to show it when stepping frame by frame.)",
 })
 EN.update({"Ya existe «{a0}». ¿Lo reemplazo?": "«{a0}» already exists. Replace it?"})
+
+# --- 3.4 beta: paneles con flechita, duración de la nota en el panel ---
+EN.update({
+    "Herramientas de dibujo": "Drawing tools",
+    "Al exportar, cada nota dura": "When exporting, each note lasts",
+    "Cuántos cuadros dura cada nota como subtítulo en el video exportado y en el .srt. (Nota: en algunos "
+    "reproductores, como VLC, hace falta que dure más cuadros para que se vea al avanzar cuadro a cuadro.)":
+        "How many frames each note lasts as a subtitle in the exported video and in the .srt. (Note: some players, "
+        "like VLC, need it to last more frames to show it when stepping frame by frame.)",
+})
+EN.update({
+    "Abre o cierra la paleta de dibujo, a la izquierda del video (igual que la flechita del borde izquierdo). En modo "
+    "video, entra al modo dibujo con la paleta abierta.":
+        "Opens or closes the drawing palette, to the left of the video (same as the arrow on the left edge). In video "
+        "mode, it enters drawing mode with the palette open.",
+})

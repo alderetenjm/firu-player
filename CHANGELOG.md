@@ -1,5 +1,29 @@
 # Changelog
 
+## [3.4 beta] - 2026-12-06
+
+Feedback del usuario sobre la 3.3 beta (04/12, prueba de sincronía repetida, audio WA0062) y sus respuestas del 06/12.
+Requisitos: `docs/requisitos/REQUISITOS-3.4.md`; spec: `docs/specs/2026-12-sincro-y-paneles/SPEC.md`.
+
+### Arreglado
+- **Desfase de Ctrl+Enter con loop**: cada ventana loopea sola y el salto del loop no tarda lo mismo en todas (en la
+  PC del usuario, 8 a 10 cuadros, ±1 por vuelta), así que el desfase se iba sumando. Ahora, mientras dure el grupo de
+  Ctrl+Enter, Firu compara cada ventana con la de referencia y corrige la que se corre: un poco de velocidad si es
+  poco, un salto si es mucho. Una ventana sale del grupo si se la toca sola (REQ-E1-01).
+- **La ventana nueva saltaba al centro** al terminar de cargar el video; ahora queda en cascada con la última abierta
+  (REQ-E1-02).
+
+### Cambiado
+- **La paleta de dibujo ya no tapa el video**: va en una franja a la izquierda, arranca cerrada y se abre con la
+  flechita del borde izquierdo (la ventana crece hacia ese lado). Menú Dibujos → «Herramientas de dibujo» (REQ-E1-04).
+- **Flechitas en los bordes del video** para la paleta y las notas; aparecen al acercar el mouse al borde o sobre las
+  barras. La botonera de arriba ya no tiene «Notas» (REQ-E1-05).
+- **Registros**: `actividad.anteriores.log` guarda las últimas 20 sesiones (antes sólo una); `errores.log` marca cada
+  inicio con la versión y no crece sin fin (REQ-E1-06).
+
+### Agregado
+- **Duración de la nota en el panel de notas** («Al exportar, cada nota dura N cuadros») (REQ-E1-03).
+
 ## [3.3 beta] - 2026-12-03
 
 Feedback del usuario sobre la 3.2 beta (03/12) y sus registros. Requisitos: `docs/requisitos/REQUISITOS-3.3.md`; spec:

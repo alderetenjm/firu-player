@@ -181,7 +181,14 @@ QMenu::item:selected { background: %(accent)s; color: white; }
 QMenu::item:disabled { color: %(tool_disabled)s; }
 QMenu::separator { height: 1px; background: %(menu_border)s; margin: 4px 8px; }
 /* 2.0: paleta del modo dibujo y panel de notas (oscuros, como las barras) */
-QFrame#palette { background: rgba(16,16,18,225); border: 1px solid rgba(255,255,255,40); border-radius: 10px; }
+QFrame#palette { background: #202023; border: none; }
+/* 3.4: la paleta va en una franja a la izquierda; flechitas de los bordes */
+QScrollArea#palStrip { background: #202023; border: none; border-right: 1px solid #3a3a40; }
+QScrollArea#palStrip QScrollBar:vertical { background: #202023; width: 10px; }
+QScrollArea#palStrip QScrollBar::handle:vertical { background: #4a4a52; border-radius: 4px; min-height: 30px; }
+QToolButton#edgeTab { color: #ffffff; background: rgba(16,16,18,190); border: 1px solid rgba(255,255,255,70);
+                      border-radius: 6px; font-size: 20px; font-weight: 700; padding: 0; }
+QToolButton#edgeTab:hover { background: rgba(123,92,255,220); border-color: rgba(255,255,255,140); }
 QFrame#palette QLabel { color: #e6e6ea; font-size: 11px; }
 QFrame#palette QLabel#palTitle, QFrame#notes QLabel#palTitle { color: #ffffff; font-size: 13px; font-weight: 600; }
 QFrame#palette QLabel#palHint, QFrame#notes QLabel#palHint { color: #9a9aa2; font-size: 11px; }
