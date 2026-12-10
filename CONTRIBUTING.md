@@ -52,6 +52,13 @@ muestra, pero como «tolerada» (`FIRU_TOLERADAS`): su falla no pone el run en r
 
 ### Pruebas en Windows
 
-El runner de Windows no tiene placa de video, así que usa el OpenGL por software de Qt (`QT_OPENGL=software`). Lo
+El runner de Windows no tiene placa de video, así que usa el OpenGL por software de Qt (`QT_OPENGL=software`).
+Primer run (10/12/2026, 3.4 beta): 15 de 23 pruebas pasan. Las otras están marcadas en el workflow con su motivo:
+`prueba_edicion` se saltea (su resultado sale bien, pero no termina al cerrar); `prueba_whatsapp` (portapapeles),
+`prueba_beta11` y `prueba_acerca` (dan por hecha la carpeta de configuración de Linux), `prueba_ventana30`,
+`prueba_bienvenida`, `prueba_32` y `prueba_beta20` (dibujo y tiempos con OpenGL por software) corren como toleradas.
+Hacer que anden en Windows queda pendiente.
+
+Lo
 que no se puede probar ahí ni en Linux (el instalador de verdad en Windows, los antivirus, placas de video viejas,
 la interfaz real a mano) se prueba en la PC de quien hace de tester y se anota en las notas de la versión.

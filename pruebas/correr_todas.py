@@ -78,6 +78,9 @@ def main():
             continue
         ok, codigo, faltan, salida, seg = correr(n)
         print(f"::group::{n}: {'OK' if ok else 'FALLA'} ({seg:.0f} s, código {codigo})", flush=True)
+        fallas = [l for l in salida.splitlines() if re.match(r"\s*(FALLA|FALLARON|  …)", l)]
+        if fallas:                                   # primero lo que falló (la salida puede ser larga)
+            print("Lo que falló:\n" + "\n".join(fallas[:30]), flush=True)
         print(salida[-6000:], flush=True)
         if faltan:
             print("No apareció:", faltan, flush=True)
