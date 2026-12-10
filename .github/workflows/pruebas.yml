@@ -71,7 +71,14 @@ jobs:
           7z e bin\ffmpeg.zip -obin "*\bin\ffmpeg.exe" "*\bin\ffprobe.exe" -r -y | Out-Null
           # libmpv necesita vulkan-1.dll, que el runner no tiene (igual que armar_windows.ps1 y el instalador)
           if (-not (Test-Path "$env:WINDIR\System32\vulkan-1.dll")) {
-            Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip" -OutFile bin\vkrt.zip -UseBasicParsing
+            # «latest» a veces apunta a una versión sin este zip: se prueba con las versiones anteriores
+            $vers = @("latest") + (Invoke-RestMethod "https://vulkan.lunarg.com/sdk/versions/windows.json" | Select-Object -First 8)
+            foreach ($v in $vers) {
+              try {
+                Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$v/windows/vulkan-runtime-components.zip" -OutFile bin\vkrt.zip -UseBasicParsing
+                Write-Host "vulkan-1.dll de la versión $v"; break
+              } catch { Write-Host "No está la versión ${v}: $($_.Exception.Message)" }
+            }
             Expand-Archive bin\vkrt.zip -DestinationPath bin\vkrt -Force
             Get-ChildItem bin\vkrt -Recurse -Filter vulkan-1.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1 | Copy-Item -Destination bin\vulkan-1.dll
             Remove-Item bin\vkrt -Recurse
