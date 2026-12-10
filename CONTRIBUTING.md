@@ -9,6 +9,9 @@
   [Release](https://github.com/alderetenjm/firu-player/releases) marcada como *pre-release*, con dos archivos
   adjuntos: `Instalar Firu Player X.Y beta.exe` y `FiruPlayer-X.Y-beta-instalador.zip` (el mismo `.exe` dentro de un
   zip, para los programas de mensajería que no dejan mandar un `.exe` suelto).
+- **La Release la arma GitHub solo**: al subir el tag (`git tag v3.5-beta && git push origin v3.5-beta`), el workflow
+  `.github/workflows/release.yml` arma el instalador, corre `prueba_instalador.py` y publica la Release con los dos
+  adjuntos. El texto de la Release sale de `docs/releases/vX.Y-beta.md`, que se escribe antes de subir el tag.
 - El número de versión está en `version_build.py`, `armar_windows.ps1`, `instalador/armar_exe.sh`,
   `pruebas/prueba_acerca.py` y `pruebas/prueba_dibujos.py`: al cambiarlo, cambiarlo en todos.
 

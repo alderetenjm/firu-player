@@ -1,0 +1,44 @@
+name: Release
+
+# Al subir un tag vX.Y-beta: arma el instalador en Linux, lo prueba y publica la Release (pre-release) con
+# «Instalar Firu Player X.Y beta.exe» y FiruPlayer-X.Y-beta-instalador.zip. El texto sale de docs/releases/<tag>.md.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag ya subido (por ejemplo v3.4-beta)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Herramientas
+        run: sudo apt-get update && sudo apt-get install -y nsis zip
+      - name: Armar el instalador y probarlo
+        run: |
+          sh instalador/armar_exe.sh
+          python3 pruebas/prueba_instalador.py
+      - name: Publicar la Release
+        run: |
+          VERSION=$(sed -n 's/^VERSION="\(.*\)"/\1/p' instalador/armar_exe.sh)      # «3.4 beta»
+          EXE="dist/Instalar Firu Player $VERSION.exe"
+          test -f "$EXE"
+          case "$TAG" in v${VERSION// /-}) ;; *) echo "El tag $TAG no coincide con la versión $VERSION"; exit 1;; esac
+          ZIP="dist/FiruPlayer-${VERSION// /-}-instalador.zip"
+          zip -j "$ZIP" "$EXE"
+          NOTAS="docs/releases/$TAG.md"
+          [ -f "$NOTAS" ] || { echo "Firu Player $VERSION" > /tmp/notas.md; NOTAS=/tmp/notas.md; }
+          gh release create "$TAG" "$EXE" "$ZIP" --title "Firu Player $VERSION" --notes-file "$NOTAS" --prerelease --verify-tag
