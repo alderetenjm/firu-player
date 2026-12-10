@@ -1,8 +1,9 @@
 name: Release
 
-# Publica la Release (pre-release) de la versión que está en main, con «Instalar FiruPlayer X.Y beta.exe» y
+# Publica la Release (pre-release) de la versión que está en main, con «Instalar.FiruPlayer.X.Y.beta.exe» y
 # FiruPlayer-X.Y-beta-instalador.zip adjuntos. Arranca solo cuando se mergea a main el PR de una versión
 # (si existe docs/releases/vX.Y-beta.md y esa Release todavía no está), o a mano desde Actions → Release → Run workflow.
+# Si la Release ya existe, sólo actualiza su texto con ese .md.
 on:
   push:
     branches: [main]
@@ -32,7 +33,9 @@ jobs:
           if [ ! -f "docs/releases/$TAG.md" ]; then
             echo "No hay docs/releases/$TAG.md: no se publica nada."; echo "publicar=no" >> "$GITHUB_OUTPUT"
           elif gh release view "$TAG" >/dev/null 2>&1; then
-            echo "La Release $TAG ya existe."; echo "publicar=no" >> "$GITHUB_OUTPUT"
+            # ya publicada: sólo se pone al día su texto con docs/releases/<tag>.md (los adjuntos no se tocan)
+            echo "La Release $TAG ya existe: actualizo su texto."; echo "publicar=no" >> "$GITHUB_OUTPUT"
+            gh release edit "$TAG" --notes-file "docs/releases/$TAG.md"
           else
             echo "Se publica $TAG."; echo "publicar=si" >> "$GITHUB_OUTPUT"
           fi
@@ -46,7 +49,7 @@ jobs:
         if: steps.ver.outputs.publicar == 'si'
         run: |
           VERSION="${{ steps.ver.outputs.version }}"; TAG="${{ steps.ver.outputs.tag }}"
-          EXE="dist/Instalar FiruPlayer $VERSION.exe"
+          EXE="dist/Instalar.FiruPlayer.${VERSION// /.}.exe"
           ZIP="dist/FiruPlayer-${VERSION// /-}-instalador.zip"
           zip -j "$ZIP" "$EXE"
           gh release create "$TAG" "$EXE" "$ZIP" --target "$GITHUB_SHA" --title "FiruPlayer $VERSION" \

@@ -3,7 +3,7 @@
 FiruPlayer se publica con la **GNU General Public License v3.0** (ver [`LICENSE`](LICENSE)).
 Revisión hecha el 10/12/2026 sobre la 3.4 beta.
 
-## Qué lleva el instalador (`Instalar FiruPlayer X.Y beta.exe`)
+## Qué lleva el instalador (`Instalar.FiruPlayer.X.Y.beta.exe`)
 
 El `.exe` lleva **sólo código propio**: los `.py` del programa (en código fuente, no compilado), `icono.ico`/`icono.png`,
 `LEEME.md`, `requirements.txt`, este archivo y `LICENSE`, más el script de instalación `instalar.ps1`, dentro de un

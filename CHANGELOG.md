@@ -7,6 +7,7 @@ Misma 3.4 beta, recompilada al pasar el proyecto a GitHub.
   «Agregar o quitar programas». Lo interno no cambia (carpeta de instalación, preferencias, registros, `FiruPlayer.exe`).
   Al actualizar se borran los accesos viejos «Firu Player.lnk», así que no quedan dos.
 - Licencia GPL-3.0. El instalador lleva `LICENSE` y `THIRD-PARTY-LICENSES.md`.
+- El instalador se llama `Instalar.FiruPlayer.3.4.beta.exe`, sin espacios, igual que como lo muestra GitHub en la Release.
 
 ## [3.4 beta] - 2026-12-06
 

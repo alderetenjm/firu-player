@@ -14,7 +14,7 @@ Usa el mismo modo que Windows (claro u oscuro) y cambia solo si lo cambiás en C
    Esta vez baja también `ffprobe.exe` (lo necesita para leer los videos) y pone el ícono.
 4. El programa queda en `dist\FiruPlayer\FiruPlayer.exe`.
 
-(Lo normal es instalarlo con **`Instalar FiruPlayer 3.4 beta.exe`** (o el `.cmd`), que no necesita nada de esto: instala,
+(Lo normal es instalarlo con **`Instalar.FiruPlayer.3.4.beta.exe`** (o el `.cmd`), que no necesita nada de esto: instala,
 o si ya está instalado lo actualiza en la misma carpeta. Para armar el `.exe`: `sh instalador/armar_exe.sh`, que
 necesita python3 y NSIS.)
 
