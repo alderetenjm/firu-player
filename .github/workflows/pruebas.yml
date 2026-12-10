@@ -29,7 +29,9 @@ jobs:
         env:
           # prueba_beta20 falla siempre en «todas se paran en el cuadro de la ventana activa» con OpenGL por
           # software (Xvfb): corre y se muestra, pero no frena el resto. Ver CONTRIBUTING.md.
-          FIRU_TOLERADAS: prueba_beta20
+          # prueba_34 (decisión de Niki, 10/12): el punto «CA-1 atrasada 20 cuadros» mide la sincro y en este runner a
+          # veces da 2 cuadros (pasa en Windows y en una PC). Se revisa en la 3.5, que cambia esa parte.
+          FIRU_TOLERADAS: prueba_beta20,prueba_34
         run: python pruebas/correr_todas.py
       - name: Armar el instalador y probarlo
         run: |

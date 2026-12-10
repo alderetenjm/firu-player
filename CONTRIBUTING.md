@@ -49,6 +49,8 @@ sh instalador/armar_exe.sh && python3 pruebas/prueba_instalador.py
 `videos/work.mov`. `prueba_beta20` falla en «todas se paran en el cuadro de la ventana activa» con OpenGL por
 software (Xvfb, runner sin placa): es un problema de tiempos del entorno, no del programa. En Actions corre igual y se
 muestra, pero como «tolerada» (`FIRU_TOLERADAS`): su falla no pone el run en rojo.
+`prueba_34` también es tolerada sólo en el Linux de Actions: su punto «CA-1 atrasada 20 cuadros» a veces da 2 cuadros
+en ese runner. Se revisa en la 3.5, que cambia la sincronía.
 
 ### Pruebas en Windows
 
