@@ -1,4 +1,4 @@
-﻿# Agrega vulkan-1.dll (el "cargador" de Vulkan, gratuito, de Khronos/LunarG) al lado de Firu Player.
+﻿# Agrega vulkan-1.dll (el "cargador" de Vulkan, gratuito, de Khronos/LunarG) al lado de FiruPlayer.
 # Clic derecho > Ejecutar con PowerShell
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -33,7 +33,7 @@ if (Get-VulkanDll) {
     Write-Host ""
     Write-Host "No pude bajarlo automáticamente. Plan B (2 minutos):" -ForegroundColor Yellow
     Write-Host " 1. Se abre la página de LunarG. Buscá 'Windows' > 'Runtime' (Latest Runtime/Zip) e instalalo."
-    Write-Host " 2. Abrí Firu Player de nuevo."
+    Write-Host " 2. Abrí FiruPlayer de nuevo."
     Start-Process "https://vulkan.lunarg.com/sdk/home#windows"
 }
 Read-Host "Enter para cerrar"

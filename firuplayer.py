@@ -1,4 +1,4 @@
-"""Firu Player (antes GabyPlayer) — reproductor y editor liviano estilo QuickTime.
+"""FiruPlayer (antes GabyPlayer) — reproductor y editor liviano estilo QuickTime.
 
 Menús, pantalla de inicio, marcar entrada/salida (I/O), cortar/copiar/pegar, borrar cuadro, recortar a la
 selección, sumar videos arrastrándolos (se insertan después del cuadro actual), deshacer/rehacer, guardar encima o
@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-APP_VERSION = "3.3 beta"
+APP_VERSION = "3.4 beta"
 
 
 def build_info() -> str:
@@ -74,7 +74,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QProxyStyle, QStyle, QButtonGroup, QCheckBox, QDialog, QDoubleSpinBox, QSpinBox,
                                QFileDialog, QComboBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QMainWindow, QMenuBar, QRadioButton, QMenu, QMessageBox, QProgressDialog, QPushButton,
-                               QSizePolicy, QSlider, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser,
+                               QScrollArea, QSizePolicy, QSlider, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser,
                                QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 import mpv  # python-mpv
@@ -98,7 +98,7 @@ from edicion import (EDIT_EXT, EDIT_EXTS, EPS, FIT_MODES, IMAGE_EXTS, PRESETS, S
                      NO_WINDOW, is_firu_mkv, plain_movie, preset_for_overwrite, probe, read_firu_attachment,
                      segment_for_file)
 
-APP_NAME = "Firu Player"
+APP_NAME = "FiruPlayer"
 APP_ID = "FiruPlayer"          # nombre sin espacios: carpeta de preferencias, temporales, registro
 OLD_APP_ID = "GabyPlayer"      # de dónde se traen las preferencias la primera vez
 EXPORT_ICONS = {"whatsapp": "chat", "instagram": "camara", "h264": "pelicula", "prores": "claqueta",
@@ -875,6 +875,29 @@ class VolumePopup(QFrame):
         self.left.emit()
 
 
+class EdgeTab(QToolButton):
+    """3.4: flechita del borde del video que abre o cierra un panel lateral (la paleta a la izquierda, las notas a la
+    derecha), como las de Blender pero hacia afuera. Aparece sólo con el mouse cerca del borde o sobre las barras."""
+    W, H = 22, 64
+
+    def __init__(self, parent, side: str):
+        super().__init__(parent)
+        self.side = side
+        self.setObjectName("edgeTab")
+        self.setFixedSize(self.W, self.H)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAutoRaise(False)
+        self.set_open(False)
+        self.hide()
+
+    def set_open(self, is_open: bool):
+        """La flecha apunta hacia donde se va a mover el panel: hacia afuera para abrir, hacia adentro para cerrar."""
+        out = "‹" if self.side == "left" else "›"
+        inn = "›" if self.side == "left" else "‹"
+        self.setText(inn if is_open else out)
+
+
 class Stage(QWidget):
     def __init__(self, win: "PlayerWindow"):
         super().__init__(win)
@@ -1002,6 +1025,27 @@ def install_qt_translation():
         _QT_TR.append(t)
     else:
         trace("no encontré qtbase_es.qm")
+
+
+def set_note_frames(n: int):
+    """3.4: la duración de la nota cambiada desde el panel de notas: se guarda y se ve igual en todas las ventanas."""
+    n = max(1, min(300, int(n or 1)))
+    if STORE:
+        STORE.data["note_frames"] = n
+    apply_note_frames()
+    for w in WINDOWS:
+        try:
+            w.notes.set_frames(n)
+        except Exception:
+            pass
+    if _NOTE_SAVE[0] is None:                 # se guarda y se anota una vez, al terminar de cambiarlo
+        _NOTE_SAVE[0] = QTimer(singleShot=True, interval=600,
+                               timeout=lambda: (STORE and STORE.save(),
+                                                trace("duración de la nota:", pref("note_frames", 1), "cuadros")))
+    _NOTE_SAVE[0].start()
+
+
+_NOTE_SAVE: list = [None]
 
 
 def apply_note_frames():
@@ -1259,11 +1303,30 @@ class PlayerWindow(QMainWindow):
         self.palette.color_changed.connect(self._set_color)
         self.palette.opacity_preview.connect(self._opacity_preview)
         self.palette.opacity_set.connect(self._opacity_set)
-        self.palette.hide()
+        # 3.4: la paleta va en una franja a la izquierda del video (antes flotaba encima y tapaba esa parte)
+        self.palette_open = False
+        self.pal_strip = QScrollArea(self.stage)
+        self.pal_strip.setObjectName("palStrip")
+        self.pal_strip.setFrameShape(QFrame.NoFrame)
+        self.pal_strip.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.pal_strip.setWidgetResizable(True)
+        self.pal_strip.setWidget(self.palette)
+        self.pal_strip.hide()
+        self._pal_w = 0
+        self._pal_applied = (0, 0)       # cuánto se corrió y creció la ventana al abrir la paleta (para deshacerlo)
+        self.tab_left = EdgeTab(self.stage, "left")
+        self.tab_left.setToolTip(_("Herramientas de dibujo"))
+        self.tab_left.clicked.connect(self.toggle_palette)
+        self.tab_right = EdgeTab(self.stage, "right")
+        self.tab_right.setToolTip(_("Panel de notas"))
+        self.tab_right.clicked.connect(self.toggle_notes)
+        self._edge_n = 0
         self.notes = NotesPanel(self.stage)
         self.notes.go_to.connect(self._go_to_drawing)
         self.notes.note_edited.connect(self._note_edited)
         self.notes.delete_drawing.connect(self.delete_drawing_current)
+        self.notes.frames_changed.connect(set_note_frames)
+        self.notes.set_frames(pref("note_frames", 1))
         self.notes.hide()
         self.draw_timer = QTimer(self, interval=0, singleShot=True, timeout=self._refresh_draw_ui)
         self.rec_timer = QTimer(self, interval=1000, singleShot=True, timeout=self._write_recovery)
@@ -1284,6 +1347,7 @@ class PlayerWindow(QMainWindow):
         self._edge_cursor = False
         self._was_max = False
         self._fs_extra = 0
+        self._cascaded = False            # 3.4: se abrió en cascada con otra: al ajustarse al video no va al centro
         self._frameless = True
         self.hide_timer = QTimer(self, interval=2500, singleShot=True, timeout=self._auto_hide)
         self.vol_save_timer = QTimer(self, interval=600, singleShot=True, timeout=lambda: STORE and STORE.save())
@@ -1452,6 +1516,8 @@ class PlayerWindow(QMainWindow):
                                 short="Dibujar", sid="modo_dibujo")
         self.a_notes = self._act(m, "Panel de notas", self.toggle_notes, "N", checkable=True, name="notas",
                                  short="Notas", sid="panel_notas")
+        self.a_palette = self._act(m, "Herramientas de dibujo", self.toggle_palette, checkable=True,
+                                   sid="paleta_dibujo")
         self._act(m, "Dibujo siguiente", lambda: self.jump_drawing(1), "Ctrl+Right", sid="dibujo_sig")
         self._act(m, "Dibujo anterior", lambda: self.jump_drawing(-1), "Ctrl+Left", sid="dibujo_ant")
         self._act(m, "Borrar el dibujo de este cuadro", self.delete_drawing_current, sid="borrar_dibujo")
@@ -1470,7 +1536,7 @@ class PlayerWindow(QMainWindow):
         self._act(m, "Atajos de teclado", self.show_help, "F1", name="atajos", short="Atajos")
         self.tutorial_menu = self._build_tutorial_menu(m)
         self._act(m, "Abrir la carpeta de preferencias y registros", open_prefs_folder, sid="carpeta_prefs")
-        self._act(m, "Acerca de Firu Player", self.show_about, sid="acerca_de_firu_player")
+        self._act(m, "Acerca de FiruPlayer", self.show_about, sid="acerca_de_firu_player")
         self._build_toolbar()
         self.apply_prefs()
 
@@ -1691,7 +1757,7 @@ class PlayerWindow(QMainWindow):
         groups = [["abrir", "guardar", "deshacer", "rehacer"],
                   ["entrada", "salida", "borrar", "recortar", "girar", "copiar", "pegar"],
                   ["loop", "todas"],
-                  ["dibujar", "notas"],
+                  ["dibujar"],                  # 3.4: las notas se abren con la flechita del borde derecho
                   ["sin_zoom"],
                   ["atajos"]]
         for i, g in enumerate(groups):
@@ -1761,6 +1827,7 @@ class PlayerWindow(QMainWindow):
             if not self.doc.empty:
                 if not self._confirm_discard(after=lambda: self.load_path(path)):
                     return False
+                self.set_draw_mode(False)
                 self.doc = Doc()
                 self.reload(0.0)
             self.insert_paths([path])
@@ -1777,7 +1844,7 @@ class PlayerWindow(QMainWindow):
                 doc = Doc()
                 doc.segments = [segment_for_file(path)]
                 doc.file = os.path.abspath(path)
-                att = read_firu_attachment(path)        # 3.2: .mkv guardado por Firu Player: trae los dibujos
+                att = read_firu_attachment(path)        # 3.2: .mkv guardado por FiruPlayer: trae los dibujos
                 if att:
                     try:
                         _meta, items = DB.importar(att)
@@ -2043,6 +2110,7 @@ class PlayerWindow(QMainWindow):
 
     def reload(self, t: float, play: bool | None = None):
         """(Re)cargar la película en mpv, parándose en el tiempo t."""
+        sync_forget(self, "(recarga)")
         url = self.doc.mpv_url()
         self._update_title()
         self._update_welcome()
@@ -2124,6 +2192,7 @@ class PlayerWindow(QMainWindow):
 
     def toggle_play(self):
         trace("play/pausa", self._where())
+        sync_forget(self, "(play/pausa)")
         if self.doc.empty:
             self.open_dialog()
             return
@@ -2138,6 +2207,7 @@ class PlayerWindow(QMainWindow):
         self.player.pause = not self.player.pause
 
     def frame_step(self, direction: int):
+        sync_forget(self, "(cuadro a cuadro)")
         if not self.doc.empty:
             k = self.doc.global_frame(self.position()) + direction
             self.cmd("frame-step" if direction > 0 else "frame-back-step")
@@ -2145,10 +2215,12 @@ class PlayerWindow(QMainWindow):
                 self._audio_preview(self.doc.time_of_global_frame(k))   # el pedacito de audio de ese cuadro
 
     def seek_rel(self, s: float):
+        sync_forget(self, "(salto)")
         if not self.doc.empty:
             self.cmd("seek", s, "relative+exact")
 
     def seek_abs(self, s: float):
+        sync_forget(self, "(salto)")
         if not self.doc.empty:
             self.cmd("seek", max(0.0, s), "absolute+exact")
 
@@ -2189,6 +2261,8 @@ class PlayerWindow(QMainWindow):
 
     # --- velocidad ---
     def set_speed(self, v: float):
+        self.speed_base = v                    # 3.4: la elegida (la sincro la ajusta un poco y vuelve a ésta)
+        self._sync_nudge = None
         self.player.speed = v
         i = SPEEDS.index(v)
         self.b_speed.setText(f"{int(v * 100)}%")
@@ -2230,7 +2304,7 @@ class PlayerWindow(QMainWindow):
         self._bar_icons()
 
     def step_speed(self, d: int):
-        cur = self.player.speed or 1.0
+        cur = getattr(self, "speed_base", None) or self.player.speed or 1.0
         i = min(range(len(SPEEDS)), key=lambda k: abs(SPEEDS[k] - cur))
         self.set_speed(SPEEDS[max(0, min(len(SPEEDS) - 1, i + d))])
 
@@ -2314,23 +2388,24 @@ class PlayerWindow(QMainWindow):
                     c.style().polish(c)
                 self._bar_icons()
         W, H = self.stage.width(), self.stage.height()
-        pw = NotesPanel.WIDTH if (self.notes_open and not self.doc.empty) else 0
-        Wv = max(1, W - pw)                     # el panel de notas ocupa su franja (también en pantalla completa)
+        pw = self._right_extra()
+        lw = self._left_extra()                 # 3.4: la franja de la paleta, a la izquierda
+        Wv = max(1, W - pw - lw)                # el panel de notas ocupa su franja (también en pantalla completa)
         self._fit_bar(Wv - (20 if floating else 0))
         th, bh = self.top.sizeHint().height(), self.bar.sizeHint().height()
         if floating:
-            self.video.setGeometry(0, 0, Wv, H)
+            self.video.setGeometry(lw, 0, Wv, H)
             self.top.setGeometry(0, 0, W, th)
             m = 10
-            self.bar.setGeometry(m, H - bh - m, Wv - 2 * m, bh)
+            self.bar.setGeometry(lw + m, H - bh - m, Wv - 2 * m, bh)
             show = self._overlay_on or self.doc.empty or self.draw_mode
             self.top.setVisible(show)
             self.bar.setVisible(show)
             ny = th if show else 0
         else:
             self.top.setGeometry(0, 0, W, th)
-            self.video.setGeometry(0, th, Wv, max(1, H - th - bh))
-            self.bar.setGeometry(0, H - bh, Wv, bh)
+            self.video.setGeometry(lw, th, Wv, max(1, H - th - bh))
+            self.bar.setGeometry(lw, H - bh, Wv, bh)
             self.top.show()
             self.bar.show()
             ny = th
@@ -2338,15 +2413,15 @@ class PlayerWindow(QMainWindow):
         self._place_subtitle()
         self.notes.setVisible(bool(pw))
         if pw:
-            self.notes.setGeometry(Wv, ny, pw, H - ny)
+            self.notes.setGeometry(lw + Wv, ny, pw, H - ny)
             self.notes.raise_()
-        self.palette.setVisible(self.draw_mode and not self.doc.empty)
-        if self.palette.isVisible():
-            self.palette.adjustSize()
-            self.palette.move(10, self.video.y() + (th + 10 if floating else 10))
-            self.palette.raise_()
+        self.pal_strip.setVisible(bool(lw))
+        if lw:
+            self.pal_strip.setGeometry(0, ny, lw, H - ny)
+            self.pal_strip.raise_()
         self.top.raise_()
         self.bar.raise_()
+        self._place_tabs()
         self.thumb.raise_()
         self.b_pin.setChecked(self._pinned)
         self.a_pin.setChecked(self._pinned)
@@ -2440,8 +2515,111 @@ class PlayerWindow(QMainWindow):
         self._layout_stage()
         self._keep_video_size(old_extra)
 
-    def _panel_extra(self) -> int:
+    def _right_extra(self) -> int:
         return NotesPanel.WIDTH if (self.notes_open and not self.doc.empty) else 0
+
+    def _palette_width(self) -> int:
+        if not self._pal_w:                       # fijo: así el video no se corre si cambia el alto de la ventana
+            sb = self.pal_strip.verticalScrollBar().sizeHint().width()
+            self._pal_w = self.palette.sizeHint().width() + sb + 2
+        return self._pal_w
+
+    def _left_extra(self) -> int:
+        return self._palette_width() if (self.draw_mode and self.palette_open and not self.doc.empty) else 0
+
+    def _panel_extra(self) -> int:
+        """Ancho de los paneles laterales (notas a la derecha y, 3.4, paleta a la izquierda)."""
+        return self._right_extra() + self._left_extra()
+
+    def _apply_left_change(self, old: int):
+        """3.4: la franja de la paleta apareció o desapareció: con la ventana normal, crece o se achica hacia la
+        izquierda, así el video no se achica ni se mueve (si choca con el borde de la pantalla, se corre lo justo)."""
+        d = self._left_extra() - old
+        if not d:
+            return
+        if d < 0:                                 # se cierra: se deshace exactamente lo que se hizo al abrir
+            shift, grow = self._pal_applied
+            self._pal_applied = (0, 0)
+            if (shift or grow) and not (self.isMaximized() or self.isFullScreen()):
+                self.move(self.x() + shift, self.y())
+                self.resize(max(self.minimumWidth(), self.width() - grow), self.height())
+            return
+        self._pal_applied = (0, 0)
+        if self.isMaximized() or self.isFullScreen() or not self.isVisible():
+            return
+        x = self.x() - d
+        scr = self.screen() or QApplication.primaryScreen()
+        if scr is not None:
+            x = max(scr.availableGeometry().left(), x)
+        shift = self.x() - x
+        w0 = self.width()
+        self.move(x, self.y())
+        self.resize(max(self.minimumWidth(), w0 + d), self.height())
+        self._pal_applied = (shift, self.width() - w0)
+
+    def toggle_palette(self):
+        """Flechita izquierda o menú Dibujos → Herramientas de dibujo. En modo video entra al modo dibujo con la paleta
+        abierta; en modo dibujo la abre o la cierra."""
+        if self.doc.empty:
+            self.a_palette.setChecked(False)
+            return
+        if not self.draw_mode:
+            self.palette_open = True
+            self.set_draw_mode(True)
+            return
+        self._set_palette_open(not self.palette_open)
+
+    def _set_palette_open(self, on: bool):
+        old = self._left_extra()
+        self.palette_open = bool(on) and self.draw_mode
+        trace("paleta", "abierta" if self.palette_open else "cerrada", self._where())
+        self._apply_left_change(old)
+        self._layout_stage()
+
+    def _place_tabs(self):
+        """Las flechitas en el medio de cada borde del video, apuntando según el panel esté abierto o cerrado."""
+        if not hasattr(self, "tab_left") or not hasattr(self, "a_palette"):
+            return
+        self.a_palette.setChecked(self.draw_mode and self.palette_open)
+        if self.doc.empty:
+            self.tab_left.hide()
+            self.tab_right.hide()
+            return
+        g = self.video.geometry()
+        y = g.y() + max(0, (g.height() - EdgeTab.H) // 2)
+        self.tab_left.move(g.x(), y)
+        self.tab_right.move(g.x() + g.width() - EdgeTab.W, y)
+        self.tab_left.set_open(self.draw_mode and self.palette_open)
+        self.tab_right.set_open(self.notes_open)
+        for t in (self.tab_left, self.tab_right):
+            if t.isVisible():
+                t.raise_()
+
+    EDGE_ZONE = 56          # px desde el borde del video en que aparece la flechita
+
+    def _edge_hover(self):
+        """3.4: mostrar cada flechita sólo con el mouse cerca de su borde del video, sobre las barras o sobre ella."""
+        if not hasattr(self, "tab_left"):
+            return
+        show_l = show_r = False
+        if not self.doc.empty and self.isVisible() and not self.isMinimized():
+            gp = QCursor.pos()
+            p = self.stage.mapFromGlobal(gp)
+            here = self.stage.rect().contains(p) and QApplication.topLevelAt(gp) is self
+            if here:
+                g = self.video.geometry()
+                over_bars = any(w.isVisible() and w.geometry().contains(p) for w in (self.top, self.bar))
+                in_rows = g.top() <= p.y() <= g.bottom()
+                drawing = self.draw_mode and QApplication.mouseButtons() != Qt.NoButton
+                show_l = (self.tab_left.isVisible() and self.tab_left.geometry().contains(p)) or (not drawing and (
+                    over_bars or (in_rows and abs(p.x() - g.left()) < self.EDGE_ZONE)))
+                show_r = (self.tab_right.isVisible() and self.tab_right.geometry().contains(p)) or (not drawing and (
+                    over_bars or (in_rows and abs(p.x() - g.right()) < self.EDGE_ZONE)))
+        for t, on in ((self.tab_left, show_l), (self.tab_right, show_r)):
+            if t.isVisible() != on:
+                t.setVisible(on)
+                if on:
+                    t.raise_()
 
     def _bars_extra(self) -> int:
         """Alto que ocupan las barras por fuera del video (0 si flotan). Sin contar la pantalla completa."""
@@ -2627,6 +2805,7 @@ class PlayerWindow(QMainWindow):
     # de audio (~70 ms) y recién ahí se pide el siguiente. Así siempre se ve la imagen.
     def _scrub_start(self):
         trace("barra: empieza a arrastrar en", f"{self.timeline.position:.3f}", self._where())
+        sync_forget(self, "(barra)")
         self.thumb_wait = None
         self.thumb.hide()
         self.scrubbing = True
@@ -3019,10 +3198,14 @@ class PlayerWindow(QMainWindow):
             trace("modo dibujo" if on else "modo video", self._where())
         if on:
             self.player.pause = True
+        old_left = self._left_extra()
         self.draw_mode = on
+        if not on:
+            self.palette_open = False      # 3.4: la paleta arranca cerrada cada vez que se entra al modo dibujo
         self.a_draw.setChecked(on)
         self.layer.set_active(on)
         self._overlay_on = True
+        self._apply_left_change(old_left)
         self._layout_stage()
         self._refresh_draw_ui()
         if not on:
@@ -3210,7 +3393,7 @@ class PlayerWindow(QMainWindow):
         base = Path(self.doc.edit_path or self.doc.file or str(Path.home() / _("Sin título")))
         out = ask_save_file(self, _("Exportar sólo los dibujos"),
                                                  str(base.with_suffix(DB.EXT)),
-                                                 _("Dibujos de Firu Player") + f" (*{DB.EXT})")
+                                                 _("Dibujos de FiruPlayer") + f" (*{DB.EXT})")
         if not out:
             return False
         if not out.lower().endswith(DB.EXT):
@@ -3232,7 +3415,7 @@ class PlayerWindow(QMainWindow):
             return
         start = str(Path(self.doc.file or self.doc.edit_path or Path.home()).parent)
         path = ask_open_file(self, _("Importar dibujos"), start,
-                                                  _("Dibujos de Firu Player") + f" (*{DB.EXT})")
+                                                  _("Dibujos de FiruPlayer") + f" (*{DB.EXT})")
         if path:
             self.import_drawings(path)
 
@@ -3466,12 +3649,12 @@ class PlayerWindow(QMainWindow):
         """Cerrar el video y dejar la ventana vacía (pantalla de inicio)."""
         if self.doc.empty or not self._confirm_discard(after=self.close_video):
             return
+        self.set_draw_mode(False)              # 3.4: antes de vaciar, así la ventana devuelve el ancho de la paleta
+        self._set_notes_open(False)
         self.doc = Doc()
         self.sel = None
         self.loop_on = False
         self._apply_loop()
-        self.set_draw_mode(False)
-        self._set_notes_open(False)
         self._drop_recovery()
         self.video.reset_zoom()
         self._thumb_hide()
@@ -3523,7 +3706,7 @@ class PlayerWindow(QMainWindow):
         if kind == "edicion":
             default = base.with_suffix(EDIT_EXT)
             out = ask_save_file(self, _("Guardar como edición"), str(default),
-                                                     tr('Edición de Firu Player (*{a0})', a0=EDIT_EXT))
+                                                     tr('Edición de FiruPlayer (*{a0})', a0=EDIT_EXT))
             if not out:
                 return False
             if not out.lower().endswith(EDIT_EXT):
@@ -3948,6 +4131,9 @@ class PlayerWindow(QMainWindow):
         self.sub_lbl.raise_()
 
     def _refresh_ui(self):
+        self._edge_n += 1
+        if self._edge_n % 4 == 0:              # 3.4: flechitas de los bordes, cada ~160 ms
+            self._edge_hover()
         self._update_subtitle()
         if self.doc.empty:
             self.timeline.set_state(0, 0, None, [])
@@ -4050,6 +4236,11 @@ class PlayerWindow(QMainWindow):
             h, w = min(max_h, h * nw / w), nw
         self.resize(int(w) + self._panel_extra(), int(h) + extra_h)
         g = self.frameGeometry()
+        if self._cascaded:                 # 3.4: queda en cascada donde se abrió; sólo se mete en la pantalla
+            x = max(avail.left(), min(g.x(), avail.right() + 1 - g.width()))
+            y = max(avail.top(), min(g.y(), avail.bottom() + 1 - g.height()))
+            self.move(QPoint(x, y))
+            return
         g.moveCenter(avail.center())
         self.move(self._free_spot(g.topLeft(), avail))
 
@@ -4127,6 +4318,7 @@ class PlayerWindow(QMainWindow):
             e.ignore()
             return
         QApplication.instance().removeEventFilter(self)
+        sync_forget(self, "(se cerró)")
         self._set_edge_cursor(Qt.Edges())
         if self.vol_save_timer.isActive() and STORE:
             STORE.save()
@@ -4163,7 +4355,7 @@ LICENSES = [   # (nombre, para qué, licencia, sitio)
 def licenses_html() -> str:
     rows = "".join(f'<p><b>{n}</b> — {_(what)}<br>{_("Licencia")}: {_(lic)}<br><a href="{url}">{url}</a></p>'
                    for n, what, lic, url in LICENSES)
-    return (f"<p>{_('Firu Player usa estos programas libres. El instalador no los incluye: los baja de sus sitios oficiales.')}</p>"
+    return (f"<p>{_('FiruPlayer usa estos programas libres. El instalador no los incluye: los baja de sus sitios oficiales.')}</p>"
             + rows)
 
 
@@ -4685,6 +4877,8 @@ SHORTCUT_DETAILS = {
     "Atajos de teclado": "Abre esta lista (Preferencias → Atajos de teclado).",
     "Modo dibujo": "Tab prende y apaga el modo dibujo: el video se pausa y arrastrar dibuja en el cuadro actual.",
     "Panel de notas": "Abre o cierra el panel de notas, a la derecha. Elegir una nota va a su cuadro.",
+    "Herramientas de dibujo": "Abre o cierra la paleta de dibujo, a la izquierda del video (igual que la flechita "
+                              "del borde izquierdo). En modo video, entra al modo dibujo con la paleta abierta.",
     "Dibujo siguiente": "Va al cuadro del dibujo siguiente.",
     "Dibujo anterior": "Va al cuadro del dibujo anterior.",
     "Exportar sólo los dibujos": "Guarda los dibujos y sus notas en un archivo que se puede abrir sobre otro video "
@@ -4750,7 +4944,7 @@ class PrefsDialog(QDialog):
         for key, label in (("sistema", _("El de Windows")), ("es", "Español"), ("en", "English")):
             self.c_lang.addItem(label, key)
         self.c_lang.setCurrentIndex(max(0, self.c_lang.findData(pref("language", "sistema"))))
-        h0 = QLabel(_("Se aplica al volver a abrir Firu Player. Si Windows no está en español ni en inglés, "
+        h0 = QLabel(_("Se aplica al volver a abrir FiruPlayer. Si Windows no está en español ni en inglés, "
                       "«El de Windows» usa inglés."))
         h0.setObjectName("hint")
         h0.setWordWrap(True)
@@ -5057,9 +5251,9 @@ class PrefsDialog(QDialog):
         if STORE and self.c_lang.currentData() != pref("language", "sistema"):
             new = idioma.resolve(self.c_lang.currentData())
             if new != idioma.LANG:
-                QMessageBox.information(self, APP_NAME, _("El idioma nuevo se ve al volver a abrir Firu Player.")
+                QMessageBox.information(self, APP_NAME, _("El idioma nuevo se ve al volver a abrir FiruPlayer.")
                                         if new == "es" else _("The new language shows the next time you open "
-                                                            "Firu Player."))
+                                                            "FiruPlayer."))
         if STORE:
             d = STORE.data
             d["save_kind"] = self.c_savekind.currentData()
@@ -5091,6 +5285,8 @@ class PrefsDialog(QDialog):
             d["export_notes"] = self.c_expnotes.currentData()
             d["note_frames"] = self.c_notefr.value()
             apply_note_frames()
+            for w in WINDOWS:
+                w.notes.set_frames(d["note_frames"])
             d["import_conflict"] = self.c_impconf.currentData()
             d["rot_size"] = self.c_rotsize.currentData()
             d["rot_corners"] = self.c_rotcorn.currentData()
@@ -5295,6 +5491,7 @@ def new_window(near: QWidget | None = None) -> PlayerWindow:
             if pos.x() + 200 > area.right() or pos.y() + 150 > area.bottom():
                 pos = QPoint(area.left() + CASCADE, area.top() + CASCADE)
         w.move(pos)
+        w._cascaded = True
     w.show()
     return w
 
@@ -5331,6 +5528,7 @@ def play_all_windows():
     está en el último cuadro, todas arrancan del principio. En las más cortas se usa su último cuadro.
     Sólo se hace saltar a las ventanas que no están ya en ese cuadro (cada salto vacía el audio: menos saltos,
     menos riesgo). Con la instancia única anda también con videos abiertos uno por uno desde Windows."""
+    sync_stop("(Ctrl+Enter)")
     wins = [w for w in WINDOWS if not w.doc.empty]
     if not wins:
         return
@@ -5357,27 +5555,6 @@ def play_all_windows():
     _start_together(wins, time.monotonic(), ref)
 
 
-def _resync(wins: list, ref, left: int):
-    """Cada reproductor arranca con una demora distinta (según el video): un rato después se mira quién se atrasó
-    y se lo pone en el cuadro de la ventana de referencia (sólo si la diferencia se nota: más de 3 cuadros)."""
-    try:
-        if ref.player.pause:
-            return
-        kref = ref.doc.global_frame(ref.position())
-        for w in wins:
-            if w is ref or w.player.pause or kref >= w.doc.total_frames() - 1:
-                continue
-            d = w.doc.global_frame(w.position()) - kref
-            if abs(d) > 3:
-                trace("Ctrl+Enter: corrijo una ventana que quedó a", d, "cuadros")
-                w.cmd("seek", w.doc.time_of_global_frame(kref) + 0.04, "absolute+exact")
-    except Exception as e:
-        trace("Ctrl+Enter: error al corregir", repr(e))
-        return
-    if left > 1:
-        QTimer.singleShot(700, lambda: _resync(wins, ref, left - 1))
-
-
 def _start_together(wins: list, t0: float, ref=None):
     """2) cuando todas terminaron de saltar, se les da play una atrás de la otra, sin nada en el medio."""
     def seeking(w):
@@ -5395,7 +5572,175 @@ def _start_together(wins: list, t0: float, ref=None):
             trace("Ctrl+Enter: error al dar play", repr(e))
     trace("Ctrl+Enter: play a las", len(wins), "ventanas tras", f"{time.monotonic() - t0:.2f}", "s")
     if ref is not None and len(wins) > 1:
-        QTimer.singleShot(450, lambda: _resync(wins, ref, 2))
+        sync_start(wins, ref)
+
+
+# ---------------------------------------------------------------- 3.4: grupo de sincronía (Ctrl+Enter + loop)
+# Cada ventana loopea sola, y el salto del loop tarda distinto en cada una (en la PC del usuario 8 a 10 cuadros, ±1 por
+# vuelta): sin corregir, el desfase se suma vuelta tras vuelta. Mientras dure el grupo, cada 200 ms se compara cada
+# ventana con la de referencia y se corrige la que se corrió: un poco de velocidad si es poco, un salto si es mucho.
+SYNC: dict = {"wins": [], "ref": None, "timer": None}
+SYNC_NUDGE_FROM = 1.5      # cuadros: desde acá se ajusta la velocidad
+SYNC_NUDGE_UNTIL = 0.5     # cuadros: por debajo vuelve a la velocidad elegida
+SYNC_JUMP_FROM = 8.0       # cuadros: desde acá salta
+SYNC_JUMP_START = 3.0      # cuadros: en los primeros segundos después de Ctrl+Enter (cada mpv arranca con su demora)
+SYNC_START_SECS = 2.0
+SYNC_MAX_NUDGE = 0.08      # ±8 % de velocidad como mucho
+SYNC_EDGE_START = 0.35     # s después del inicio del loop en que no se mide (lo que tarda el salto del loop)
+SYNC_EDGE_END = 0.15       # s antes del final del loop en que no se mide
+
+
+def sync_loop_range(w) -> tuple[float, float] | None:
+    """Tramo que repite la ventana (selección o película entera), o None si no loopea."""
+    if not w.loop_on or w.doc.empty:
+        return None
+    if w.sel:
+        return float(w.sel[0]), float(w.sel[1])
+    return 0.0, float(w.doc.duration)
+
+
+def sync_diff(t_w: float, rng_w, t_ref: float, rng_ref, fps: float) -> float | None:
+    """Diferencia en cuadros (+ = la ventana va adelantada) entre la ventana y la referencia, o None si en este momento
+    no se puede medir (cerca del punto de loop). Si las dos loopean un tramo del mismo largo, se compara la fase y la
+    diferencia se lleva a ±medio loop (la ventana en el cuadro 2 y la referencia en el 158 de 160 = +4, no −156)."""
+    fps = fps or 30.0
+    if rng_w and rng_ref and abs((rng_w[1] - rng_w[0]) - (rng_ref[1] - rng_ref[0])) <= 1.5 / fps:
+        L = rng_ref[1] - rng_ref[0]
+        if L <= SYNC_EDGE_START + SYNC_EDGE_END + 0.2:
+            return None
+        pw, pr = t_w - rng_w[0], t_ref - rng_ref[0]
+        for ph in (pw, pr):
+            if ph < SYNC_EDGE_START or ph > L - SYNC_EDGE_END:
+                return None
+        d = pw - pr
+        d = (d + L / 2) % L - L / 2
+        return d * fps
+    return (t_w - t_ref) * fps
+
+
+def sync_speed_factor(d: float, nudging: bool) -> float | None:
+    """Factor de velocidad para una ventana corrida `d` cuadros: < 1 si va adelantada, > 1 si atrasada. None = sin
+    ajuste (vuelve a la velocidad elegida). Con histéresis: empieza en SYNC_NUDGE_FROM y termina en SYNC_NUDGE_UNTIL."""
+    if abs(d) < SYNC_NUDGE_UNTIL or (not nudging and abs(d) < SYNC_NUDGE_FROM):
+        return None
+    return 1.0 - max(-SYNC_MAX_NUDGE, min(SYNC_MAX_NUDGE, 0.03 * d))
+
+
+def _sync_base_speed(w) -> float:
+    return float(getattr(w, "speed_base", 1.0) or 1.0)
+
+
+def _sync_release(w):
+    """La ventana vuelve a su velocidad elegida."""
+    try:
+        if getattr(w, "_sync_nudge", None) is not None:
+            w._sync_nudge = None
+            w.player.speed = _sync_base_speed(w)
+    except Exception:
+        pass
+
+
+def sync_start(wins: list, ref):
+    sync_stop("Ctrl+Enter de nuevo") if SYNC["wins"] else None
+    SYNC["wins"] = list(wins)
+    SYNC["ref"] = ref
+    for w in wins:
+        w._sync_nudge = None
+        w._sync_hold = time.monotonic() + 0.45       # que todas terminen de arrancar
+        w._sync_start_until = time.monotonic() + SYNC_START_SECS
+        w._sync_logged = 0.0
+    if SYNC["timer"] is None:
+        SYNC["timer"] = QTimer(interval=200, timeout=_sync_tick)
+    SYNC["timer"].start()
+    trace("sincro: grupo de", len(wins), "ventanas, referencia", ref._where())
+
+
+def sync_stop(why: str = ""):
+    for w in SYNC["wins"]:
+        _sync_release(w)
+    if SYNC["wins"]:
+        trace("sincro: se deshace el grupo", why)
+    SYNC["wins"] = []
+    SYNC["ref"] = None
+    if SYNC["timer"] is not None:
+        SYNC["timer"].stop()
+
+
+def sync_forget(w, why: str = ""):
+    """La ventana sale del grupo (la tocaron sola). Si era la referencia, o queda una sola, se deshace."""
+    if w not in SYNC["wins"]:
+        return
+    if w is SYNC["ref"] or len(SYNC["wins"]) <= 2:
+        sync_stop(f"({why})" if why else "")
+        return
+    _sync_release(w)
+    SYNC["wins"].remove(w)
+    trace("sincro: sale", w._where(), why)
+
+
+def _sync_tick():
+    ref = SYNC["ref"]
+    wins = [w for w in SYNC["wins"] if w in WINDOWS and not w.doc.empty]
+    if ref not in wins or len(wins) < 2:
+        sync_stop("(no queda con quién)")
+        return
+    try:
+        if ref.player.pause:
+            sync_stop("(se pausó la referencia)")
+            return
+        if bool(ref.player.seeking):
+            return
+        t_ref = ref.position()
+        fps = float(ref.doc.fps_at(t_ref) or 30.0)
+        rng_ref = sync_loop_range(ref)
+    except Exception as e:
+        trace("sincro: error con la referencia", repr(e))
+        return
+    now = time.monotonic()
+    for w in wins:
+        if w is ref:
+            continue
+        try:
+            if w.player.pause:
+                sync_forget(w, "(pausa)")
+                if not SYNC["wins"]:
+                    return
+                continue
+            if now < getattr(w, "_sync_hold", 0.0) or bool(w.player.seeking):
+                continue
+            if abs(_sync_base_speed(w) - _sync_base_speed(ref)) > 1e-6:
+                _sync_release(w)
+                continue                                     # otra velocidad: no se puede sincronizar
+            rng_w = sync_loop_range(w)
+            if (rng_w is None) != (rng_ref is None) or (
+                    rng_w and rng_ref and abs((rng_w[1] - rng_w[0]) - (rng_ref[1] - rng_ref[0])) > 1.5 / fps):
+                _sync_release(w)
+                continue                                     # una loopea y la otra no, u otro tramo: no se compara
+            d = sync_diff(w.position(), rng_w, t_ref, rng_ref, fps)
+            if d is None:
+                continue
+            jump_from = SYNC_JUMP_START if now < getattr(w, "_sync_start_until", 0.0) else SYNC_JUMP_FROM
+            if abs(d) >= jump_from:
+                _sync_release(w)
+                target = min(t_ref + 0.1, max(0.0, w.doc.duration - 1.0 / fps))
+                if rng_w and rng_ref:
+                    target = rng_w[0] + ((t_ref - rng_ref[0]) + 0.1) % max(1e-3, rng_w[1] - rng_w[0])
+                w.cmd("seek", target, "absolute+exact")
+                w._sync_hold = now + 1.0
+                trace("sincro: salto", w._where(), f"estaba a {d:+.1f} cuadros")
+                continue
+            f = sync_speed_factor(d, w._sync_nudge is not None)
+            if f is None:
+                _sync_release(w)
+                continue
+            if w._sync_nudge is None or abs(f - w._sync_nudge) > 0.004:
+                w._sync_nudge = f
+                w.player.speed = _sync_base_speed(w) * f
+                if now - getattr(w, "_sync_logged", 0.0) > 1.0:
+                    w._sync_logged = now
+                    trace("sincro: ajuste de velocidad", f"x{f:.3f}", w._where(), f"a {d:+.1f} cuadros")
+        except Exception as e:
+            trace("sincro: error en una ventana", repr(e))
 
 
 # ---------------------------------------------------------------------------
@@ -5412,7 +5757,7 @@ def instance_name() -> str:
 
 
 def send_to_running_instance(files: list[str], tries: int = 50) -> bool:
-    """Si ya hay un Firu Player abierto, pasarle los archivos. True = se los pasó (este proceso se cierra)."""
+    """Si ya hay un FiruPlayer abierto, pasarle los archivos. True = se los pasó (este proceso se cierra)."""
     from PySide6.QtNetwork import QLocalSocket
     if sys.platform == "win32":
         try:      # que el otro proceso pueda traer su ventana al frente
@@ -5441,7 +5786,7 @@ def send_to_running_instance(files: list[str], tries: int = 50) -> bool:
 
 
 class InstanceServer(QObject):
-    """Escucha a los Firu Player que se abren después y abre sus archivos acá, en ventanas nuevas."""
+    """Escucha a los FiruPlayer que se abren después y abre sus archivos acá, en ventanas nuevas."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -5493,7 +5838,7 @@ def check_recovery():
     if not files:
         return
     parent = WINDOWS[0] if WINDOWS else None
-    dlg = ask(parent, _("Firu Player se cerró sin que guardaras unos cambios."),
+    dlg = ask(parent, _("FiruPlayer se cerró sin que guardaras unos cambios."),
               [("recuperar", _("Recuperar dibujos")), ("descartar", _("Descartarlos"))],
               detail=tr("Quedaron {n} ventanas con dibujos.", n=len(files)), cancel=False)
     if dlg is None:
@@ -5599,7 +5944,7 @@ def open_prefs_folder(folder: Path | None = None):
 
 
 def warn_abnormal_exit(folder: Path):
-    r = ask(QApplication.activeWindow(), tr("La última vez Firu Player se cerró de golpe.\n\nQuedó anotado lo que "
+    r = ask(QApplication.activeWindow(), tr("La última vez FiruPlayer se cerró de golpe.\n\nQuedó anotado lo que "
                                             "estaba haciendo. Si querés ayudar a arreglarlo, mandame los archivos "
                                             "«cierre-anormal.log» y «errores.log» de la carpeta que se abre."),
             [("abrir", tr("Abrir la carpeta")), ("nada", tr("Ahora no"))])
@@ -5671,10 +6016,15 @@ def install_crash_log(folder: Path):
     import traceback
     try:
         folder.mkdir(parents=True, exist_ok=True)
+        diagnostico.trim_errors_log(folder / "errores.log")
         log = open(folder / "errores.log", "a", encoding="utf-8", buffering=1)
     except OSError:
         log = None
     if log is not None:
+        try:                                          # 3.4: se sabe de qué sesión y versión es cada error
+            log.write(f"\n===== INICIO {time.strftime('%Y-%m-%d %H:%M:%S')} ({APP_VERSION}) =====\n")
+        except (OSError, ValueError):
+            pass
         if sys.stderr is None:
             sys.stderr = log
         if sys.stdout is None:
@@ -5716,7 +6066,7 @@ def main():
             pass
     app = QApplication(sys.argv)
     files = [a for a in sys.argv[1:] if os.path.isfile(a)]
-    # instancia única: si ya hay un Firu Player abierto, le pasamos los archivos y listo
+    # instancia única: si ya hay un FiruPlayer abierto, le pasamos los archivos y listo
     from PySide6.QtCore import QLockFile
     import tempfile
     lock = QLockFile(os.path.join(tempfile.gettempdir(), instance_name() + ".lock"))

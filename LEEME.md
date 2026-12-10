@@ -1,4 +1,4 @@
-# Firu Player 3.3 beta
+# FiruPlayer 3.4 beta
 
 Reproductor y editor liviano estilo QuickTime. Se hizo junto a un usuario real y ahora lo puede usar cualquiera: la primera vez abre un
 asistente con configuración rápida y un recorrido. (Antes se llamaba GabyPlayer: el instalador
@@ -14,9 +14,19 @@ Usa el mismo modo que Windows (claro u oscuro) y cambia solo si lo cambiás en C
    Esta vez baja también `ffprobe.exe` (lo necesita para leer los videos) y pone el ícono.
 4. El programa queda en `dist\FiruPlayer\FiruPlayer.exe`.
 
-(Lo normal es instalarlo con **`Instalar Firu Player 3.3 beta.exe`** (o el `.cmd`), que no necesita nada de esto: instala,
+(Lo normal es instalarlo con **`Instalar FiruPlayer 3.4 beta.exe`** (o el `.cmd`), que no necesita nada de esto: instala,
 o si ya está instalado lo actualiza en la misma carpeta. Para armar el `.exe`: `sh instalador/armar_exe.sh`, que
 necesita python3 y NSIS.)
+
+## Novedades de la 3.4 beta
+
+- **Ctrl+Enter con loop**: las ventanas siguen sincronizadas vuelta tras vuelta (Firu corrige la que se corre).
+- **Paneles con flechita**: la paleta de dibujo va al costado izquierdo, afuera del video, y se abre con la flechita
+  del borde izquierdo; las notas, con la del borde derecho (el botón «Notas» de arriba ya no está; N sigue). Las
+  flechitas aparecen al acercar el mouse al borde o al pasar por las barras.
+- La duración de cada nota al exportar se cambia en el mismo panel de notas.
+- Una ventana nueva queda en cascada con la última abierta (ya no salta al centro).
+- Los registros guardan las últimas 20 sesiones (`actividad.anteriores.log`).
 
 ## Novedades de la 3.3 beta
 
@@ -132,7 +142,7 @@ guardan en el mismo archivo). En **Archivo → Preferencias** se puede hacer que
 **Exportar**: el botón de la barra (y Ctrl+E) exporta con el último formato que elegiste en la flechita (empieza en WhatsApp; también se puede fijar
 en Preferencias. La **flechita** al lado del botón muestra los otros formatos:
   - **Para WhatsApp**: no pregunta dónde guardar. Lo exporta (H.264 + AAC, misma resolución, alta calidad, con vista
-    previa en WhatsApp) a una carpeta temporal que se borra al cerrar Firu Player y lo **copia**. En el chat: **Ctrl+V** y
+    previa en WhatsApp) a una carpeta temporal que se borra al cerrar FiruPlayer y lo **copia**. En el chat: **Ctrl+V** y
     Enviar. De fábrica no abre nada; en Preferencias se puede pedir que abra WhatsApp (app o Web). También se puede
     arrastrar al chat desde la ventanita que aparece, o «Guardar una copia…». WhatsApp no permite que otro programa
     envíe solo, por eso el último paso (elegir el chat y tocar Enviar) es tuyo.

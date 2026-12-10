@@ -10,7 +10,7 @@ def check(name, ok, extra=""):
     print(("OK   " if ok else "FALLA"), name, extra)
 
 dist = "dist"
-exe = glob.glob(os.path.join(dist, "Instalar Firu Player *.exe"))
+exe = glob.glob(os.path.join(dist, "Instalar FiruPlayer *.exe"))
 check("se armó el .exe", len(exe) == 1, str(exe))
 tmp = tempfile.mkdtemp(prefix="exe_")
 subprocess.run(["7z", "x", "-y", f"-o{tmp}", exe[0]], capture_output=True)
@@ -44,10 +44,10 @@ check("CA-9 app.zip tiene el programa", {"firuplayer.py", "edicion.py", "iniciar
       str(sorted(inside))[:200])
 check("CA-9 el .exe abre PowerShell con -File y RemoteSigned (sin cmd.exe ni nsExec)",
       "-File" in nsi and "RemoteSigned" in nsi and "cmd.exe" not in nsi and "nsExec" not in nsi)
-for f in ("Instalar Firu Player.cmd", "instalar.ps1"):
+for f in ("Instalar FiruPlayer.cmd", "instalar.ps1"):
     r = subprocess.run([sys.executable, "instalador/chequeo_ps.py", os.path.join(dist, f)], capture_output=True, text=True)
     check(f"chequeo de sintaxis (llaves, paréntesis, comillas) de {f}", "balance OK" in r.stdout, r.stdout + r.stderr)
-cmd = open(os.path.join(dist, "Instalar Firu Player.cmd"), encoding="utf-8").read()
+cmd = open(os.path.join(dist, "Instalar FiruPlayer.cmd"), encoding="utf-8").read()
 check("el .cmd de siempre sigue completo (por si alguien lo usa) y sin marcas", "<#PAYLOAD" in cmd and "solo-" not in cmd)
 n = sum(checks)
 print(f"INSTALADOR {'OK' if n == len(checks) else 'FALLA'} {n}/{len(checks)}")

@@ -1,10 +1,10 @@
-# Firu Player
+# FiruPlayer
 
 **English** · [Español](#español)
 
 A lightweight video player and editor for Windows, modeled on QuickTime 7 Pro and extended for animators who review renders frame by frame. Built in Python with PySide6, libmpv and FFmpeg.
 
-> Current version: **3.3 beta**. Developed by **Juan Manuel Alderete Núñez**, in collaboration with Gabriel Elías Sabsay, an animator who tested every beta.
+> Current version: **3.4 beta**. Developed by **Juan Manuel Alderete Núñez**, in collaboration with Gabriel Elías Sabsay, an animator who tested every beta.
 
 ## What it does
 
@@ -72,7 +72,13 @@ On Windows, `armar_windows.ps1` downloads libmpv and FFmpeg and builds `dist\Fir
 
 ## License
 
-© 2026 Juan Manuel Alderete Núñez. **All rights reserved.** The code is published for viewing only. See [`LICENSE`](LICENSE).
+FiruPlayer is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License v3.0**. See [`LICENSE`](LICENSE). © 2026 Juan Manuel Alderete Núñez.
+
+The Windows installer downloads libmpv and FFmpeg, which have their own (GPL/LGPL) licenses; the app lists them under Help → About → Licenses and credits.
+
+## Downloads and versions
+
+Each release is on the [Releases](https://github.com/alderetenjm/firu-player/releases) page, with the installer `.exe` attached. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how branches, tags and releases are named.
 
 ---
 
@@ -80,7 +86,7 @@ On Windows, `armar_windows.ps1` downloads libmpv and FFmpeg and builds `dist\Fir
 
 Reproductor y editor liviano de video para Windows. Toma como modelo a QuickTime 7 Pro y le suma lo que necesita un animador que revisa renders cuadro a cuadro. Está hecho en Python con PySide6, libmpv y FFmpeg.
 
-> Versión actual: **3.3 beta**. Desarrollado por **Juan Manuel Alderete Núñez**, con la colaboración de Gabriel Elías Sabsay, animador que probó cada beta.
+> Versión actual: **3.4 beta**. Desarrollado por **Juan Manuel Alderete Núñez**, con la colaboración de Gabriel Elías Sabsay, animador que probó cada beta.
 
 ## Qué hace
 
@@ -129,4 +135,10 @@ En Windows, `armar_windows.ps1` baja libmpv y FFmpeg y arma `dist\FiruPlayer\Fir
 
 ## Licencia
 
-© 2026 Juan Manuel Alderete Núñez. **Todos los derechos reservados.** El código se publica sólo para que se pueda ver. Ver [`LICENSE`](LICENSE).
+FiruPlayer es software libre: se puede redistribuir y modificar según los términos de la **Licencia Pública General de GNU, versión 3**. Ver [`LICENSE`](LICENSE). © 2026 Juan Manuel Alderete Núñez.
+
+El instalador de Windows baja libmpv y FFmpeg, que tienen sus propias licencias (GPL/LGPL); el programa las lista en Ayuda → Acerca de → Licencias y créditos.
+
+## Descargas y versiones
+
+Cada versión está en la página de [Releases](https://github.com/alderetenjm/firu-player/releases), con el `.exe` del instalador adjunto. Cómo se nombran las ramas, los tags y las versiones: [`CONTRIBUTING.md`](CONTRIBUTING.md).

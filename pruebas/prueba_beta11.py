@@ -1,4 +1,4 @@
-"""Pruebas de lo nuevo en Firu Player 1.1 beta.
+"""Pruebas de lo nuevo en FiruPlayer 1.1 beta.
 
 Correr desde pruebas/videos:  xvfb-run -a python3 ../prueba_beta11.py
 Termina con "BETA11 OK n/n" o con la lista de lo que falló.

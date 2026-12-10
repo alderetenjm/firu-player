@@ -1,7 +1,7 @@
 import base64, io, sys, time, zipfile
 from pathlib import Path
 src = Path(sys.argv[1]); out = Path(sys.argv[2])
-VERSION = "3.3 beta"
+VERSION = "3.4 beta"
 # fecha y hora de compilación (la muestra Ayuda → Acerca de). Siempre hora de Argentina; si no se puede, la hora local
 # y BUILD_TZ lo dice, para que Acerca de no afirme una zona que no es.
 BUILD_TZ = "America/Argentina/Buenos_Aires"
@@ -15,7 +15,7 @@ except Exception:
 (src / "version_build.py").write_text(f'VERSION = "{VERSION}"\nBUILD = "{BUILD}"\nBUILD_TZ = "{BUILD_TZ}"\n', encoding="utf-8")
 files = ["firuplayer.py","edicion.py","formatos.py","miniaturas.py","whatsapp.py","tema.py","iconos.py",
          "idioma.py","textos_en.py","dibujos.py","dibujo_vista.py","bienvenida.py","diagnostico.py","version_build.py",
-         "icono.ico","icono.png","LEEME.md","requirements.txt"]
+         "icono.ico","icono.png","LEEME.md","requirements.txt","LICENSE","THIRD-PARTY-LICENSES.md"]
 buf = io.BytesIO()
 with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for f in files: z.write(src / f, f)
@@ -35,7 +35,7 @@ def variante(t: str, quitar: str) -> str:
     return t
 
 
-# 1) «Instalar Firu Player.cmd»: un solo archivo (CMD + PowerShell con los archivos adentro en base64), como siempre
+# 1) «Instalar FiruPlayer.cmd»: un solo archivo (CMD + PowerShell con los archivos adentro en base64), como siempre
 t = variante(tpl, "ps1").replace("@@PAYLOAD@@", b64)
 assert "@@" not in t
 head = t.split("#>", 1)[0]; head.encode("ascii")          # la parte CMD tiene que ser ASCII
@@ -48,9 +48,9 @@ print(out, out.stat().st_size, "bytes")
 ps = variante(tpl, "cmd")
 body = ps.split("#>", 1)[1]
 body = body[:body.rindex("<#PAYLOAD")]
-shim = """# Instalador de Firu Player (lo abre «Instalar Firu Player.exe»: instalar.ps1 + app.zip en la misma carpeta)
+shim = """# Instalador de FiruPlayer (lo abre «Instalar FiruPlayer.exe»: instalar.ps1 + app.zip en la misma carpeta)
 # Argumentos: [/desinstalar] [carpeta] [opciones]  (los usa también la vuelta con permisos de administrador)
-# (siempre se pisan: Firu Player abierto por el instalador hereda este entorno y otro instalador no debe usarlo)
+# (siempre se pisan: FiruPlayer abierto por el instalador hereda este entorno y otro instalador no debe usarlo)
 $env:GP_SELF = $PSCommandPath
 $__a = @($args) + @('-', '-', '-')
 $env:GP_ARGS    = if ($__a[0] -and $__a[0] -ne '-') { [string]$__a[0] } else { $null }

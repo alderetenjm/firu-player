@@ -1,0 +1,104 @@
+name: Pruebas
+
+on:
+  push:              # cada push (los checks aparecen también en el PR de la rama)
+  workflow_dispatch:
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (Xvfb)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmpv-dev nsis xvfb p7zip-full ffmpeg fonts-dejavu-core \
+            libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 \
+            libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 libegl1 libgl1-mesa-dri
+          python -m pip install -r requirements.txt numpy pillow   # numpy y pillow: sólo para dos pruebas de girar
+      - name: Pruebas (de a una)
+        env:
+          # prueba_beta20 falla siempre en «todas se paran en el cuadro de la ventana activa» con OpenGL por
+          # software (Xvfb): corre y se muestra, pero no frena el resto. Ver CONTRIBUTING.md.
+          # prueba_34 (decisión de Niki, 10/12): el punto «CA-1 atrasada 20 cuadros» mide la sincro y en este runner a
+          # veces da 2 cuadros (pasa en Windows y en una PC). Se revisa en la 3.5, que cambia esa parte.
+          FIRU_TOLERADAS: prueba_beta20,prueba_34
+        run: python pruebas/correr_todas.py
+      - name: Armar el instalador y probarlo
+        run: |
+          sh instalador/armar_exe.sh
+          python pruebas/prueba_instalador.py
+      - name: Guardar el instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador-${{ github.sha }}
+          path: dist/*.exe
+          retention-days: 14
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      QT_OPENGL: software          # el runner no tiene placa de video: OpenGL por software (opengl32sw de Qt)
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias (Python, libmpv, FFmpeg)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install -r requirements.txt numpy pillow   # numpy y pillow: sólo para prueba_girar_modelo y prueba_girar_export
+          New-Item -ItemType Directory -Force bin | Out-Null
+          $h = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $rel = Invoke-RestMethod -Headers $h "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
+          $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d.*\.7z$' } | Select-Object -First 1
+          Invoke-WebRequest $asset.browser_download_url -OutFile bin\mpv-dev.7z
+          7z e bin\mpv-dev.7z -obin libmpv-2.dll -y | Out-Null
+          # FFmpeg: el build GPL de BtbN (GitHub; gyan.dev a veces da 503), el mismo de respaldo que usa el instalador
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile bin\ffmpeg.zip
+          7z e bin\ffmpeg.zip -obin "*\bin\ffmpeg.exe" "*\bin\ffprobe.exe" -r -y | Out-Null
+          # libmpv necesita vulkan-1.dll, que el runner no tiene (igual que armar_windows.ps1 y el instalador)
+          if (-not (Test-Path "$env:WINDIR\System32\vulkan-1.dll")) {
+            # «latest» a veces apunta a una versión sin este zip: se prueba con las versiones anteriores
+            $vers = @("latest") + (Invoke-RestMethod "https://vulkan.lunarg.com/sdk/versions/windows.json" | Select-Object -First 8)
+            foreach ($v in $vers) {
+              try {
+                Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$v/windows/vulkan-runtime-components.zip" -OutFile bin\vkrt.zip -UseBasicParsing
+                Write-Host "vulkan-1.dll de la versión $v"; break
+              } catch { Write-Host "No está la versión ${v}: $($_.Exception.Message)" }
+            }
+            Expand-Archive bin\vkrt.zip -DestinationPath bin\vkrt -Force
+            Get-ChildItem bin\vkrt -Recurse -Filter vulkan-1.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1 | Copy-Item -Destination bin\vulkan-1.dll
+            Remove-Item bin\vkrt -Recurse
+          }
+          Remove-Item bin\*.7z, bin\*.zip
+          python -c "import sys; sys.path.insert(0, '.'); import firuplayer" 
+          Get-ChildItem bin
+          "$PWD\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Pruebas (de a una)
+        shell: bash
+        env:
+          # Ver «Pruebas en Windows» en CONTRIBUTING.md. El runner no tiene placa de video ni sesión de escritorio
+          # real, y varias pruebas se escribieron para Linux. Estas corren y se muestran, pero no frenan el run:
+          #   prueba_edicion: el resultado sale bien, pero el programa no termina al cerrar (se corta a los 300 s): se saltea.
+          #   prueba_whatsapp: el portapapeles con archivos no anda en el runner.
+          #   prueba_beta11, prueba_acerca: dan por hecho la carpeta de configuración de Linux (XDG).
+          #   prueba_ventana30, prueba_bienvenida, prueba_32, prueba_beta20: dependen del dibujo y los tiempos con
+          #   OpenGL por software; falta ver si es el runner o algo de Windows.
+          FIRU_SALTEAR: prueba_edicion
+          FIRU_TOLERADAS: prueba_whatsapp,prueba_beta11,prueba_acerca,prueba_ventana30,prueba_bienvenida,prueba_32,prueba_beta20
+        run: python pruebas/correr_todas.py

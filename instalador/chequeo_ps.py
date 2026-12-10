@@ -1,6 +1,6 @@
 import sys
 s = open(sys.argv[1], encoding='utf-8-sig').read()
-if ('<#' + 'PAYLOAD') in s:          # «Instalar Firu Player.cmd»: sólo la parte PowerShell
+if ('<#' + 'PAYLOAD') in s:          # «Instalar FiruPlayer.cmd»: sólo la parte PowerShell
     s = s[s.index('#>')+2 : s.rindex('<#' + 'PAYLOAD')]
 # (instalar.ps1, 3.3: el archivo entero es PowerShell)
 i = 0; n = len(s); line = lambda k: s.count('\n', 0, k) + 1

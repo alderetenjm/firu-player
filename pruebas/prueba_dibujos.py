@@ -93,8 +93,8 @@ def ca01():
     QTest.qWaitForWindowActive(w, 1000)
     def go():
         QTest.keyClick(QApplication.focusWidget() or w, Qt.Key_Tab)
-        check("CA-01 Tab prende el modo dibujo, pausa y muestra la paleta",
-              w.draw_mode and w.player.pause and w.palette.isVisible())
+        check("CA-01 Tab prende el modo dibujo y pausa (3.4: la paleta arranca cerrada; se abre con la flechita)",
+              w.draw_mode and w.player.pause and not w.pal_strip.isVisible())
         w.go_to_frame(10)
         QTimer.singleShot(800, done)
     QTimer.singleShot(700, go)
@@ -447,8 +447,8 @@ at(rev, 1000)
 
 def ca17():
     w.show_about()
-    check("CA-17 Acerca de: versión 3.3 beta y fecha y hora de compilación",
-          about and "3.3 beta" in about[0] and "Compilado" in about[0], about[0][-60:] if about else "")
+    check("CA-17 Acerca de: versión 3.4 beta y fecha y hora de compilación",
+          about and "3.4 beta" in about[0] and "Compilado" in about[0], about[0][-60:] if about else "")
 at(ca17, 3000)
 
 def finish():

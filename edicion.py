@@ -1,4 +1,4 @@
-"""Modelo de edición de Firu Player.
+"""Modelo de edición de FiruPlayer.
 
 Una "película" es una lista de tramos (Segment) que apuntan a los archivos originales.
 Nunca se tocan los originales: reproducir = armar un EDL para mpv; exportar = FFmpeg.
@@ -44,7 +44,7 @@ def natural_key(path: str):
 
 
 def temp_dir() -> str:
-    """Carpeta temporal de Firu Player (listas de imágenes para mpv y FFmpeg). Se borra al cerrar."""
+    """Carpeta temporal de FiruPlayer (listas de imágenes para mpv y FFmpeg). Se borra al cerrar."""
     d = os.path.join(tempfile.gettempdir(), f"FiruPlayer_{os.getpid()}")
     os.makedirs(d, exist_ok=True)
     return d
@@ -420,7 +420,7 @@ class Doc:
         self.segments: list[Segment] = []
         self.file: str | None = None        # archivo de video (si se abrió uno solo)
         self.edit_path: str | None = None   # archivo .firuedit (si se guardó como edición)
-        self.firu_mkv = False               # 3.2: es un .mkv guardado por Firu Player (con los dibujos adentro)
+        self.firu_mkv = False               # 3.2: es un .mkv guardado por FiruPlayer (con los dibujos adentro)
         self.modified = False
         self.undo_stack: list[tuple[list[Segment], dict]] = []
         self.redo_stack: list[tuple[list[Segment], dict]] = []
@@ -907,7 +907,7 @@ class Doc:
     def load_edit(cls, path: str) -> tuple["Doc", list[str]]:
         data = json.loads(Path(path).read_text("utf-8"))
         if int(data.get("version", 1) or 1) > 4:
-            raise ProbeError(_("Esta edición es de una versión más nueva de Firu Player."))
+            raise ProbeError(_("Esta edición es de una versión más nueva de FiruPlayer."))
         base = Path(path).resolve().parent
         doc, missing = cls(), []
         by_id: dict[int, int] = {}          # «id» guardado -> uid nuevo (los pedazos del mismo tramo comparten uid)
@@ -1176,7 +1176,7 @@ def attach_args(path: str) -> list[str]:
 
 
 def read_firu_attachment(path: str) -> str | None:
-    """Si el .mkv lo guardó Firu Player, sacar el adjunto con los dibujos a un archivo temporal y devolver su ruta."""
+    """Si el .mkv lo guardó FiruPlayer, sacar el adjunto con los dibujos a un archivo temporal y devolver su ruta."""
     if not path.lower().endswith(".mkv"):
         return None
     ffprobe, ffmpeg = find_tool("ffprobe"), find_tool("ffmpeg")
@@ -1220,7 +1220,7 @@ _FIRU_MKV: dict = {}
 
 
 def is_firu_mkv(path: str) -> bool:
-    """¿Es un .mkv guardado por Firu Player (con los dibujos adentro)? Se mira una vez por archivo y fecha."""
+    """¿Es un .mkv guardado por FiruPlayer (con los dibujos adentro)? Se mira una vez por archivo y fecha."""
     if not path or not path.lower().endswith(".mkv"):
         return False
     try:

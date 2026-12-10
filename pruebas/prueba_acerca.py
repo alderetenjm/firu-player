@@ -32,10 +32,10 @@ def check(name, ok, extra=""):
 def script():
     w = g.new_window(); w.show()
     yield 300
-    check("la versión es 3.3 beta", g.APP_VERSION == "3.3 beta")
+    check("la versión es 3.4 beta", g.APP_VERSION == "3.4 beta")
     d = g.AboutDialog(w)
     t = d.text.text()
-    check("Acerca de: nombre y versión", "Firu Player 3.3 beta" in t, t[:60])
+    check("Acerca de: nombre y versión", "FiruPlayer 3.4 beta" in t, t[:60])
     check("Acerca de: autoría con los dos nombres",
           "Creado por Juan Manuel Alderete Núñez con colaboración de Gabriel Elías Sabsay." in t)
     check("Acerca de: ya no dice «hecho para el usuario» ni «GabyPlayer»", "hecho para" not in t and "GabyPlayer" not in t)
@@ -59,7 +59,7 @@ def script():
     d.copy_info()
     clip = QApplication.clipboard().text()
     check("Copiar información: versión, compilación, sistema, Python, Qt, mpv, FFmpeg y carpeta",
-          all(x in clip for x in ("Firu Player 3.3 beta", "Compilado", "Python ", "PySide6", "FFmpeg:", str(g.STORE.path.parent))),
+          all(x in clip for x in ("FiruPlayer 3.4 beta", "Compilado", "Python ", "PySide6", "FFmpeg:", str(g.STORE.path.parent))),
           clip.replace("\n", " | ")[:200])
     check("Copiar información: avisa «¡Copiado!»", d.b_copy.text() == "¡Copiado!")
 

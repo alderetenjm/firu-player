@@ -195,7 +195,7 @@ class SendDialog(QDialog):
         steps.setWordWrap(True)
         lay.addWidget(steps)
         lay.addWidget(DragTile(path, pixmap))
-        note = QLabel(_("Es un archivo temporal: se borra cuando cerrás Firu Player."))
+        note = QLabel(_("Es un archivo temporal: se borra cuando cerrás FiruPlayer."))
         note.setObjectName("hint")
         lay.addWidget(note)
         row = QHBoxLayout()
@@ -225,4 +225,4 @@ class SendDialog(QDialog):
         try:
             shutil.copy2(self.path, out)
         except OSError as e:
-            QMessageBox.warning(self, _("Firu Player"), tr('No pude guardar la copia:\n\n{a0}', a0=e))
+            QMessageBox.warning(self, _("FiruPlayer"), tr('No pude guardar la copia:\n\n{a0}', a0=e))

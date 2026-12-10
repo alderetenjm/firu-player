@@ -1,4 +1,4 @@
-"""Dibujos de Firu Player 2.0: el modelo (sin Qt).
+"""Dibujos de FiruPlayer 2.0: el modelo (sin Qt).
 
 Un Dibujo es de UN cuadro y es inmutable (cada cambio arma uno nuevo: así el deshacer copia sólo referencias).
 Se guarda en Doc.drawings con la clave (uid del tramo, cuadro en el original): queda pegado a la imagen aunque
@@ -152,9 +152,9 @@ def importar(path: str) -> tuple[dict, list[tuple[int, Dibujo]]]:
     except (OSError, ValueError) as e:
         raise FormatoError(str(e))
     if not isinstance(data, dict) or data.get("formato") != FORMAT:
-        raise FormatoError("no es un archivo de dibujos de Firu Player")
+        raise FormatoError("no es un archivo de dibujos de FiruPlayer")
     if int(data.get("version", 0)) > FORMAT_VERSION:
-        raise FormatoError("es de una versión más nueva de Firu Player")
+        raise FormatoError("es de una versión más nueva de FiruPlayer")
     items = []
     for j in data.get("dibujos", []):
         try:
