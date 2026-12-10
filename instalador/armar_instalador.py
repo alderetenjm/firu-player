@@ -35,7 +35,7 @@ def variante(t: str, quitar: str) -> str:
     return t
 
 
-# 1) «Instalar FiruPlayer.cmd»: un solo archivo (CMD + PowerShell con los archivos adentro en base64), como siempre
+# 1) «Instalar.FiruPlayer.cmd»: un solo archivo (CMD + PowerShell con los archivos adentro en base64), como siempre
 t = variante(tpl, "ps1").replace("@@PAYLOAD@@", b64)
 assert "@@" not in t
 head = t.split("#>", 1)[0]; head.encode("ascii")          # la parte CMD tiene que ser ASCII
@@ -48,7 +48,7 @@ print(out, out.stat().st_size, "bytes")
 ps = variante(tpl, "cmd")
 body = ps.split("#>", 1)[1]
 body = body[:body.rindex("<#PAYLOAD")]
-shim = """# Instalador de FiruPlayer (lo abre «Instalar FiruPlayer.exe»: instalar.ps1 + app.zip en la misma carpeta)
+shim = """# Instalador de FiruPlayer (lo abre «Instalar.FiruPlayer.X.Y.beta.exe»: instalar.ps1 + app.zip en la misma carpeta)
 # Argumentos: [/desinstalar] [carpeta] [opciones]  (los usa también la vuelta con permisos de administrador)
 # (siempre se pisan: FiruPlayer abierto por el instalador hereda este entorno y otro instalador no debe usarlo)
 $env:GP_SELF = $PSCommandPath
