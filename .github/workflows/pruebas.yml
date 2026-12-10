@@ -25,7 +25,7 @@ jobs:
           sudo apt-get install -y libmpv-dev nsis xvfb p7zip-full ffmpeg fonts-dejavu-core \
             libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 \
             libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 libegl1 libgl1-mesa-dri
-          python -m pip install -r requirements.txt
+          python -m pip install -r requirements.txt numpy   # numpy: sólo para dos pruebas de girar
       - name: Pruebas (de a una)
         env:
           # prueba_beta20 falla siempre en «todas se paran en el cuadro de la ventana activa» con OpenGL por
@@ -60,7 +60,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python -m pip install -r requirements.txt
+          python -m pip install -r requirements.txt numpy   # numpy: sólo para prueba_girar_modelo y prueba_girar_export
           New-Item -ItemType Directory -Force bin | Out-Null
           $h = @{ Authorization = "Bearer $env:GH_TOKEN" }
           $rel = Invoke-RestMethod -Headers $h "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
@@ -69,7 +69,15 @@ jobs:
           7z e bin\mpv-dev.7z -obin libmpv-2.dll -y | Out-Null
           Invoke-WebRequest "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile bin\ffmpeg.zip
           7z e bin\ffmpeg.zip -obin "*\bin\ffmpeg.exe" "*\bin\ffprobe.exe" -r -y | Out-Null
+          # libmpv necesita vulkan-1.dll, que el runner no tiene (igual que armar_windows.ps1 y el instalador)
+          if (-not (Test-Path "$env:WINDIR\System32\vulkan-1.dll")) {
+            Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip" -OutFile bin\vkrt.zip -UseBasicParsing
+            Expand-Archive bin\vkrt.zip -DestinationPath bin\vkrt -Force
+            Get-ChildItem bin\vkrt -Recurse -Filter vulkan-1.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1 | Copy-Item -Destination bin\vulkan-1.dll
+            Remove-Item bin\vkrt -Recurse
+          }
           Remove-Item bin\*.7z, bin\*.zip
+          python -c "import sys; sys.path.insert(0, '.'); import firuplayer" 
           Get-ChildItem bin
           "$PWD\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - name: Pruebas (de a una)
