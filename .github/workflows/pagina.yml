@@ -1,6 +1,6 @@
 name: Página
 
-# Publica la página de descarga (carpeta web/) en GitHub Pages: https://alderetenjm.github.io/firu-player/
+# Publica la página de descarga (carpeta web/, en español; web/en/ en inglés) en GitHub Pages: https://alderetenjm.github.io/firu-player/
 # El botón «Descargar para Windows» apunta al .exe de la última Release, beta incluida (las beta son prerelease y
 # /releases/latest no las ve). La dirección se completa acá con web/completar.py, y la página la vuelve a buscar
 # al abrirse, así que no hace falta tocar el HTML en cada versión.
@@ -41,10 +41,11 @@ jobs:
       - name: Armar la página con el último instalador
         run: |
           python3 pruebas/prueba_pagina.py
-          mkdir -p _sitio
+          mkdir -p _sitio/en
           cp -r web/img _sitio/
           gh api "repos/${{ github.repository }}/releases?per_page=10" > releases.json
-          python3 web/completar.py web/index.html releases.json _sitio/index.html
+          python3 web/completar.py web/index.html releases.json _sitio/index.html          # español
+          python3 web/completar.py web/en/index.html releases.json _sitio/en/index.html    # inglés
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

@@ -9,6 +9,7 @@
 <meta property="og:description" content="Reproductor y editor liviano de video para Windows. Gratis y de código abierto.">
 <meta property="og:image" content="img/reproductor.webp">
 <link rel="icon" href="img/icono.png">
+<link rel="alternate" hreflang="en" href="en/">
 <style>
   :root {
     --fondo: #f6f5f9; --tarjeta: #ffffff; --texto: #1d1b24; --suave: #5d5a6b; --borde: #e2e0ea;
@@ -24,6 +25,8 @@
   a { color: var(--acento); }
   .ancho { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
   header { padding: 56px 0 32px; text-align: center; }
+  .idioma { position: absolute; top: 16px; right: 20px; font-size: .95rem; }
+  header { position: relative; }
   .marca { display: inline-flex; align-items: center; gap: 14px; }
   .marca img { width: 64px; height: 64px; }
   h1 { font-size: clamp(2.2rem, 5vw, 3.2rem); margin: 0; letter-spacing: -.02em; }
@@ -58,6 +61,7 @@
 <body>
 
 <header class="ancho">
+  <a class="idioma" href="en/" hreflang="en" lang="en">English</a>
   <div class="marca"><img src="img/icono.png" alt=""><h1>FiruPlayer</h1></div>
   <p class="bajada">Un reproductor y editor de video liviano para Windows, pensado para revisar animaciones cuadro a cuadro.
     Gratis y de código abierto.</p>
@@ -74,7 +78,7 @@
     <a href="https://github.com/alderetenjm/firu-player/releases">todas las versiones</a>
   </p>
   <figure>
-    <img src="img/reproductor.webp" width="1452" height="720" alt="La ventana de FiruPlayer reproduciendo un video">
+    <img src="img/reproductor.webp" width="1280" height="720" alt="La ventana de FiruPlayer reproduciendo un video">
   </figure>
 </header>
 

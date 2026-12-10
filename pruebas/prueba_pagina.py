@@ -46,8 +46,21 @@ check("sin Releases, el botón va a la lista de versiones",
 
 check("la página no promete links que no existen (Linux, Store y donaciones como «Próximamente»)",
       PAGINA.count("Próximamente") == 3)
-check("las imágenes que usa la página existen",
-      all(os.path.exists(os.path.join(WEB, "img", n)) for n in ("icono.png", "reproductor.webp", "dibujos.webp")))
+
+# versión en inglés (web/en/): mismos marcadores y mismo botón, imágenes en ../img
+import re
+with open(os.path.join(WEB, "en", "index.html"), encoding="utf-8") as f:
+    INGLES = f.read()
+out = C.completar(INGLES, nueva)
+check("en inglés: el botón también toma la última Release", f'href="{URL}Instalar.FiruPlayer.3.5-beta.exe"' in out
+      and "__EXE_URL__" not in out and "__VERSION__" not in out)
+check("en inglés: Linux, Store y donaciones como «Coming soon»", INGLES.count("Coming soon") == 3)
+check("cada página enlaza a la otra", 'href="en/"' in PAGINA and 'href="../"' in INGLES)
+
+for nombre, texto, base in (("español", PAGINA, WEB), ("inglés", INGLES, os.path.join(WEB, "en"))):
+    rutas = re.findall(r'(?:src|href|content)="((?:\.\./)?img/[^"]+)"', texto)
+    check(f"en {nombre}: las imágenes que usa existen", rutas and
+          all(os.path.exists(os.path.normpath(os.path.join(base, r))) for r in rutas), ", ".join(rutas))
 
 print(f"PAGINA OK {sum(checks)}/{len(checks)}" if all(checks) else "FALLARON")
 sys.exit(0 if all(checks) else 1)
