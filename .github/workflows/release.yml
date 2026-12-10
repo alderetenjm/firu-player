@@ -1,6 +1,6 @@
 name: Release
 
-# Publica la Release (pre-release) de la versión que está en main, con «Instalar Firu Player X.Y beta.exe» y
+# Publica la Release (pre-release) de la versión que está en main, con «Instalar FiruPlayer X.Y beta.exe» y
 # FiruPlayer-X.Y-beta-instalador.zip adjuntos. Arranca solo cuando se mergea a main el PR de una versión
 # (si existe docs/releases/vX.Y-beta.md y esa Release todavía no está), o a mano desde Actions → Release → Run workflow.
 on:
@@ -46,8 +46,8 @@ jobs:
         if: steps.ver.outputs.publicar == 'si'
         run: |
           VERSION="${{ steps.ver.outputs.version }}"; TAG="${{ steps.ver.outputs.tag }}"
-          EXE="dist/Instalar Firu Player $VERSION.exe"
+          EXE="dist/Instalar FiruPlayer $VERSION.exe"
           ZIP="dist/FiruPlayer-${VERSION// /-}-instalador.zip"
           zip -j "$ZIP" "$EXE"
-          gh release create "$TAG" "$EXE" "$ZIP" --target "$GITHUB_SHA" --title "Firu Player $VERSION" \
+          gh release create "$TAG" "$EXE" "$ZIP" --target "$GITHUB_SHA" --title "FiruPlayer $VERSION" \
             --notes-file "docs/releases/$TAG.md" --prerelease

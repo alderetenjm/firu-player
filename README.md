@@ -1,4 +1,4 @@
-# Firu Player
+# FiruPlayer
 
 **English** · [Español](#español)
 
@@ -72,7 +72,7 @@ On Windows, `armar_windows.ps1` downloads libmpv and FFmpeg and builds `dist\Fir
 
 ## License
 
-Firu Player is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License v3.0**. See [`LICENSE`](LICENSE). © 2026 Juan Manuel Alderete Núñez.
+FiruPlayer is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License v3.0**. See [`LICENSE`](LICENSE). © 2026 Juan Manuel Alderete Núñez.
 
 The Windows installer downloads libmpv and FFmpeg, which have their own (GPL/LGPL) licenses; the app lists them under Help → About → Licenses and credits.
 
@@ -135,7 +135,7 @@ En Windows, `armar_windows.ps1` baja libmpv y FFmpeg y arma `dist\FiruPlayer\Fir
 
 ## Licencia
 
-Firu Player es software libre: se puede redistribuir y modificar según los términos de la **Licencia Pública General de GNU, versión 3**. Ver [`LICENSE`](LICENSE). © 2026 Juan Manuel Alderete Núñez.
+FiruPlayer es software libre: se puede redistribuir y modificar según los términos de la **Licencia Pública General de GNU, versión 3**. Ver [`LICENSE`](LICENSE). © 2026 Juan Manuel Alderete Núñez.
 
 El instalador de Windows baja libmpv y FFmpeg, que tienen sus propias licencias (GPL/LGPL); el programa las lista en Ayuda → Acerca de → Licencias y créditos.
 

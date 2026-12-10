@@ -1,4 +1,4 @@
-# Cómo se trabaja en Firu Player
+# Cómo se trabaja en FiruPlayer
 
 ## Ramas, tags y versiones
 
@@ -7,7 +7,7 @@
   tarea. Entra a `main` con un **pull request** que revisa el autor.
 - Cada entrega lleva el tag **`vX.Y-beta`** (por ejemplo `v3.4-beta`) y una
   [Release](https://github.com/alderetenjm/firu-player/releases) marcada como *pre-release*, con dos archivos
-  adjuntos: `Instalar Firu Player X.Y beta.exe` y `FiruPlayer-X.Y-beta-instalador.zip` (el mismo `.exe` dentro de un
+  adjuntos: `Instalar FiruPlayer X.Y beta.exe` y `FiruPlayer-X.Y-beta-instalador.zip` (el mismo `.exe` dentro de un
   zip, para los programas de mensajería que no dejan mandar un `.exe` suelto).
 - **La Release la arma GitHub sola** (`.github/workflows/release.yml`): cuando se mergea a `main` el PR de una
   versión, si existe `docs/releases/vX.Y-beta.md` y esa Release todavía no está, arma el instalador, corre

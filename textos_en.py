@@ -1,4 +1,4 @@
-"""Textos en inglés de Firu Player (Preferencias → General → Idioma).
+"""Textos en inglés de FiruPlayer (Preferencias → General → Idioma).
 
 La clave es el texto en español tal como está en el código (dentro de _() o tr()). Lo que no está acá se ve en
 español. Los {a0}, {name}… son datos que se completan solos: tienen que quedar iguales.
@@ -61,7 +61,7 @@ EN = {
     "Silenciar": "Mute",
     "Subir volumen": "Volume up", "Bajar volumen": "Volume down",
     "Atajos de teclado": "Keyboard shortcuts", "Atajos": "Shortcuts",
-    "Acerca de Firu Player": "About Firu Player",
+    "Acerca de FiruPlayer": "About FiruPlayer",
     "Acerca de {a0}": "About {a0}",
     " (hora de Argentina)": " (Argentina time)",
     "Reproductor y editor liviano para revisar y editar video.": "Lightweight player and editor for reviewing and editing video.",
@@ -79,8 +79,8 @@ EN = {
     "Cerrar": "Close", "Sistema": "System", "Licencia": "License",
     "Conexión con mpv": "Connection to mpv", "Exportación y miniaturas": "Export and thumbnails",
     "Ventanas y botones": "Windows and buttons", "Lenguaje del programa": "The program's language",
-    "Firu Player usa estos programas libres. El instalador no los incluye: los baja de sus sitios oficiales.":
-        "Firu Player uses these free programs. The installer doesn't include them: it downloads them from their official sites.",
+    "FiruPlayer usa estos programas libres. El instalador no los incluye: los baja de sus sitios oficiales.":
+        "FiruPlayer uses these free programs. The installer doesn't include them: it downloads them from their official sites.",
     "Herramientas": "Tools",
     "(vacío)": "(empty)",
 
@@ -110,8 +110,8 @@ EN = {
     "Super play: todas las ventanas se paran en el cuadro de la ventana activa y arrancan juntas.":
         "Super play: every window jumps to the active window's frame and they all start together.",
     "Abrir la carpeta de preferencias y registros": "Open the preferences and logs folder",
-    "La última vez Firu Player se cerró de golpe.\n\nQuedó anotado lo que estaba haciendo. Si querés ayudar a arreglarlo, mandame los archivos «cierre-anormal.log» y «errores.log» de la carpeta que se abre.":
-        "Last time Firu Player closed abruptly.\n\nWhat it was doing was written down. If you want to help fix it, send me the files «cierre-anormal.log» and «errores.log» from the folder that opens.",
+    "La última vez FiruPlayer se cerró de golpe.\n\nQuedó anotado lo que estaba haciendo. Si querés ayudar a arreglarlo, mandame los archivos «cierre-anormal.log» y «errores.log» de la carpeta que se abre.":
+        "Last time FiruPlayer closed abruptly.\n\nWhat it was doing was written down. If you want to help fix it, send me the files «cierre-anormal.log» and «errores.log» from the folder that opens.",
     "Abrir la carpeta": "Open the folder",
     "Ahora no": "Not now",
     "Reproducción": "Playback",
@@ -207,7 +207,7 @@ EN = {
     "Sobrescribir el video": "Overwrite the video", "Sobrescribir": "Overwrite",
     "No guardar": "Don't save",
     "Guardar como edición": "Save as edit",
-    "Edición de Firu Player (*{a0})": "Firu Player edit (*{a0})",
+    "Edición de FiruPlayer (*{a0})": "FiruPlayer edit (*{a0})",
     "Esta película no viene de un único video, así que no hay nada para sobrescribir.\n\nUsá «Guardar como edición» "
     "o Archivo → Exportar.": "This movie doesn't come from a single video, so there is nothing to overwrite.\n\n"
                             "Use “Save as edit” or File → Export.",
@@ -288,8 +288,8 @@ EN = {
     "abajo al chat.\n3. Tocá Enviar en WhatsApp.":
         "{a0}\n1. Go to the chat you want to send it to.\n2. Press Ctrl+V (it's already copied), or drag the video "
         "below to the chat.\n3. Press Send in WhatsApp.",
-    "Es un archivo temporal: se borra cuando cerrás Firu Player.":
-        "It's a temporary file: it's deleted when you close Firu Player.",
+    "Es un archivo temporal: se borra cuando cerrás FiruPlayer.":
+        "It's a temporary file: it's deleted when you close FiruPlayer.",
     "Abrir WhatsApp": "Open WhatsApp", "WhatsApp Web": "WhatsApp Web",
     "Copiar de nuevo": "Copy again",
     "Guardar una copia…": "Save a copy…", "Guardar una copia": "Save a copy",
@@ -324,12 +324,12 @@ EN = {
     # --- Preferencias ---
     "General": "General", "Ventana": "Window",
     "Idioma": "Language", "El de Windows": "Same as Windows",
-    "Se aplica al volver a abrir Firu Player. Si Windows no está en español ni en inglés, «El de Windows» usa inglés.":
-        "Applies the next time you open Firu Player. If Windows is neither in Spanish nor in English, “Same as "
+    "Se aplica al volver a abrir FiruPlayer. Si Windows no está en español ni en inglés, «El de Windows» usa inglés.":
+        "Applies the next time you open FiruPlayer. If Windows is neither in Spanish nor in English, “Same as "
         "Windows” uses English.",
-    "El idioma nuevo se ve al volver a abrir Firu Player.": "The new language shows the next time you open Firu Player.",
-    "The new language shows the next time you open Firu Player.":
-        "The new language shows the next time you open Firu Player.",
+    "El idioma nuevo se ve al volver a abrir FiruPlayer.": "The new language shows the next time you open FiruPlayer.",
+    "The new language shows the next time you open FiruPlayer.":
+        "The new language shows the next time you open FiruPlayer.",
     "Botón «Guardar» y Ctrl+S": "“Save” button and Ctrl+S",
     "Guardar como edición (no toca los originales; recomendado)":
         "Save as edit (doesn't touch the originals; recommended)",
@@ -408,7 +408,7 @@ EN = {
     "Exportar sólo los dibujos…": "Export only the drawings…", "Exportar sólo los dibujos": "Export only the drawings",
     "Importar dibujos…": "Import drawings…", "Importar dibujos": "Import drawings",
     "Importé {n} dibujos.": "Imported {n} drawings.",
-    "Firu Player se cerró sin que exportaras unos dibujos.": "Firu Player closed before you exported some drawings.",
+    "FiruPlayer se cerró sin que exportaras unos dibujos.": "FiruPlayer closed before you exported some drawings.",
     "Listo: {n} dibujos en\n{path}": "Done: {n} drawings in\n{path}",
     "Hay dibujos sin exportar.": "There are drawings that weren't exported.",
     "Compilado el {date} a las {time}": "Built on {date} at {time}",
@@ -420,7 +420,7 @@ EN = {
     "Importar sobre un cuadro\ncon dibujo": "Importing over a frame\nthat has a drawing",
     "Quedaron {n} ventanas con dibujos.": "{n} windows had drawings.",
     "Esta película no tiene dibujos.": "This movie has no drawings.",
-    "Dibujos de Firu Player": "Firu Player drawings",
+    "Dibujos de FiruPlayer": "FiruPlayer drawings",
     "{n} quedaban después del final de este video y no se importaron.":
         "{n} were after the end of this video and were not imported.",
     "Este video tiene dibujos. ¿Cómo lo exporto?": "This video has drawings. How should I export it?",
@@ -476,15 +476,15 @@ EN = {
     "Pone los dibujos de un archivo sobre esta película, en los mismos números de cuadro.":
         "Puts the drawings from a file over this movie, on the same frame numbers.",
     # --- 3.0 beta: asistente de bienvenida, recorrido y lecciones ---
-    "Firu Player {v}: configuración inicial": "Firu Player {v}: first-time setup",
+    "FiruPlayer {v}: configuración inicial": "FiruPlayer {v}: first-time setup",
     "Paso {n} de {t}": "Step {n} of {t}",
     "Saltar": "Skip", "Atrás": "Back", "Siguiente": "Next", "Empezar": "Start", "Terminar": "Finish",
-    "Bienvenido a Firu Player": "Welcome to Firu Player",
+    "Bienvenido a FiruPlayer": "Welcome to FiruPlayer",
     "¿Para qué lo vas a usar?": "What will you use it for?",
     "Configuración rápida": "Quick setup",
     "Listo: atajos y dónde cambiar todo": "Done: shortcuts and where to change everything",
-    "Firu Player es un reproductor y editor de videos simple: mirás, cortás, sumás videos, dibujás correcciones y exportás, todo en tu PC.":
-        "Firu Player is a simple video player and editor: watch, cut, join videos, draw corrections and export, all on your PC.",
+    "FiruPlayer es un reproductor y editor de videos simple: mirás, cortás, sumás videos, dibujás correcciones y exportás, todo en tu PC.":
+        "FiruPlayer is a simple video player and editor: watch, cut, join videos, draw corrections and export, all on your PC.",
     "Idioma / Language": "Idioma / Language",
     "Elegí una opción: sólo prepara la pantalla siguiente, después podés cambiar lo que quieras.":
         "Pick one: it only sets up the next screen, then you can change whatever you like.",
@@ -511,7 +511,7 @@ EN = {
     "Ver y cambiar todos los atajos": "See and change all shortcuts",
     "Todo esto se cambia en Preferencias. Podés repetir este recorrido en Ayuda → Tutorial y configuración inicial.":
         "All of this can be changed in Preferences. You can repeat this tour in Help → Tutorial and initial setup.",
-    "Usar Firu Player para abrir mis videos": "Use Firu Player to open my videos",
+    "Usar FiruPlayer para abrir mis videos": "Use FiruPlayer to open my videos",
     "Abre la configuración de aplicaciones predeterminadas de Windows.": "Opens the Windows default apps settings.",
     "No pude preparar el video de práctica, así que salteé el recorrido. Lo podés repetir en Ayuda → Tutorial y configuración inicial.":
         "I couldn't prepare the practice video, so I skipped the tour. You can repeat it in Help → Tutorial and initial setup.",
@@ -677,7 +677,7 @@ EN.update({
     "Hiciste cambios. ¿Querés guardarlos?": "You made changes. Do you want to save them?",
     "Si no los guardás, se pierden.": "If you don't save them, they are lost.",
     "No guardar": "Don't save",
-    "Firu Player se cerró sin que guardaras unos cambios.": "Firu Player closed before you saved some changes.",
+    "FiruPlayer se cerró sin que guardaras unos cambios.": "FiruPlayer closed before you saved some changes.",
     "Archivos .txt y .srt": ".txt and .srt files",
     "Sólo .txt": "Only .txt",
     "Sólo .srt": "Only .srt",

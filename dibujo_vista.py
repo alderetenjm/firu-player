@@ -1,4 +1,4 @@
-"""Dibujos de Firu Player 2.0: cómo se ven (Qt).
+"""Dibujos de FiruPlayer 2.0: cómo se ven (Qt).
 
 - paint_ops(): LA rutina que dibuja los trazos. La usan la pantalla y la exportación (así salen iguales).
 - render_image(): un dibujo a QImage transparente de W×H (para exportar con FFmpeg).

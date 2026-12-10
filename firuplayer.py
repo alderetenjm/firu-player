@@ -1,4 +1,4 @@
-"""Firu Player (antes GabyPlayer) — reproductor y editor liviano estilo QuickTime.
+"""FiruPlayer (antes GabyPlayer) — reproductor y editor liviano estilo QuickTime.
 
 Menús, pantalla de inicio, marcar entrada/salida (I/O), cortar/copiar/pegar, borrar cuadro, recortar a la
 selección, sumar videos arrastrándolos (se insertan después del cuadro actual), deshacer/rehacer, guardar encima o
@@ -98,7 +98,7 @@ from edicion import (EDIT_EXT, EDIT_EXTS, EPS, FIT_MODES, IMAGE_EXTS, PRESETS, S
                      NO_WINDOW, is_firu_mkv, plain_movie, preset_for_overwrite, probe, read_firu_attachment,
                      segment_for_file)
 
-APP_NAME = "Firu Player"
+APP_NAME = "FiruPlayer"
 APP_ID = "FiruPlayer"          # nombre sin espacios: carpeta de preferencias, temporales, registro
 OLD_APP_ID = "GabyPlayer"      # de dónde se traen las preferencias la primera vez
 EXPORT_ICONS = {"whatsapp": "chat", "instagram": "camara", "h264": "pelicula", "prores": "claqueta",
@@ -1536,7 +1536,7 @@ class PlayerWindow(QMainWindow):
         self._act(m, "Atajos de teclado", self.show_help, "F1", name="atajos", short="Atajos")
         self.tutorial_menu = self._build_tutorial_menu(m)
         self._act(m, "Abrir la carpeta de preferencias y registros", open_prefs_folder, sid="carpeta_prefs")
-        self._act(m, "Acerca de Firu Player", self.show_about, sid="acerca_de_firu_player")
+        self._act(m, "Acerca de FiruPlayer", self.show_about, sid="acerca_de_firu_player")
         self._build_toolbar()
         self.apply_prefs()
 
@@ -1844,7 +1844,7 @@ class PlayerWindow(QMainWindow):
                 doc = Doc()
                 doc.segments = [segment_for_file(path)]
                 doc.file = os.path.abspath(path)
-                att = read_firu_attachment(path)        # 3.2: .mkv guardado por Firu Player: trae los dibujos
+                att = read_firu_attachment(path)        # 3.2: .mkv guardado por FiruPlayer: trae los dibujos
                 if att:
                     try:
                         _meta, items = DB.importar(att)
@@ -3393,7 +3393,7 @@ class PlayerWindow(QMainWindow):
         base = Path(self.doc.edit_path or self.doc.file or str(Path.home() / _("Sin título")))
         out = ask_save_file(self, _("Exportar sólo los dibujos"),
                                                  str(base.with_suffix(DB.EXT)),
-                                                 _("Dibujos de Firu Player") + f" (*{DB.EXT})")
+                                                 _("Dibujos de FiruPlayer") + f" (*{DB.EXT})")
         if not out:
             return False
         if not out.lower().endswith(DB.EXT):
@@ -3415,7 +3415,7 @@ class PlayerWindow(QMainWindow):
             return
         start = str(Path(self.doc.file or self.doc.edit_path or Path.home()).parent)
         path = ask_open_file(self, _("Importar dibujos"), start,
-                                                  _("Dibujos de Firu Player") + f" (*{DB.EXT})")
+                                                  _("Dibujos de FiruPlayer") + f" (*{DB.EXT})")
         if path:
             self.import_drawings(path)
 
@@ -3706,7 +3706,7 @@ class PlayerWindow(QMainWindow):
         if kind == "edicion":
             default = base.with_suffix(EDIT_EXT)
             out = ask_save_file(self, _("Guardar como edición"), str(default),
-                                                     tr('Edición de Firu Player (*{a0})', a0=EDIT_EXT))
+                                                     tr('Edición de FiruPlayer (*{a0})', a0=EDIT_EXT))
             if not out:
                 return False
             if not out.lower().endswith(EDIT_EXT):
@@ -4355,7 +4355,7 @@ LICENSES = [   # (nombre, para qué, licencia, sitio)
 def licenses_html() -> str:
     rows = "".join(f'<p><b>{n}</b> — {_(what)}<br>{_("Licencia")}: {_(lic)}<br><a href="{url}">{url}</a></p>'
                    for n, what, lic, url in LICENSES)
-    return (f"<p>{_('Firu Player usa estos programas libres. El instalador no los incluye: los baja de sus sitios oficiales.')}</p>"
+    return (f"<p>{_('FiruPlayer usa estos programas libres. El instalador no los incluye: los baja de sus sitios oficiales.')}</p>"
             + rows)
 
 
@@ -4944,7 +4944,7 @@ class PrefsDialog(QDialog):
         for key, label in (("sistema", _("El de Windows")), ("es", "Español"), ("en", "English")):
             self.c_lang.addItem(label, key)
         self.c_lang.setCurrentIndex(max(0, self.c_lang.findData(pref("language", "sistema"))))
-        h0 = QLabel(_("Se aplica al volver a abrir Firu Player. Si Windows no está en español ni en inglés, "
+        h0 = QLabel(_("Se aplica al volver a abrir FiruPlayer. Si Windows no está en español ni en inglés, "
                       "«El de Windows» usa inglés."))
         h0.setObjectName("hint")
         h0.setWordWrap(True)
@@ -5251,9 +5251,9 @@ class PrefsDialog(QDialog):
         if STORE and self.c_lang.currentData() != pref("language", "sistema"):
             new = idioma.resolve(self.c_lang.currentData())
             if new != idioma.LANG:
-                QMessageBox.information(self, APP_NAME, _("El idioma nuevo se ve al volver a abrir Firu Player.")
+                QMessageBox.information(self, APP_NAME, _("El idioma nuevo se ve al volver a abrir FiruPlayer.")
                                         if new == "es" else _("The new language shows the next time you open "
-                                                            "Firu Player."))
+                                                            "FiruPlayer."))
         if STORE:
             d = STORE.data
             d["save_kind"] = self.c_savekind.currentData()
@@ -5757,7 +5757,7 @@ def instance_name() -> str:
 
 
 def send_to_running_instance(files: list[str], tries: int = 50) -> bool:
-    """Si ya hay un Firu Player abierto, pasarle los archivos. True = se los pasó (este proceso se cierra)."""
+    """Si ya hay un FiruPlayer abierto, pasarle los archivos. True = se los pasó (este proceso se cierra)."""
     from PySide6.QtNetwork import QLocalSocket
     if sys.platform == "win32":
         try:      # que el otro proceso pueda traer su ventana al frente
@@ -5786,7 +5786,7 @@ def send_to_running_instance(files: list[str], tries: int = 50) -> bool:
 
 
 class InstanceServer(QObject):
-    """Escucha a los Firu Player que se abren después y abre sus archivos acá, en ventanas nuevas."""
+    """Escucha a los FiruPlayer que se abren después y abre sus archivos acá, en ventanas nuevas."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -5838,7 +5838,7 @@ def check_recovery():
     if not files:
         return
     parent = WINDOWS[0] if WINDOWS else None
-    dlg = ask(parent, _("Firu Player se cerró sin que guardaras unos cambios."),
+    dlg = ask(parent, _("FiruPlayer se cerró sin que guardaras unos cambios."),
               [("recuperar", _("Recuperar dibujos")), ("descartar", _("Descartarlos"))],
               detail=tr("Quedaron {n} ventanas con dibujos.", n=len(files)), cancel=False)
     if dlg is None:
@@ -5944,7 +5944,7 @@ def open_prefs_folder(folder: Path | None = None):
 
 
 def warn_abnormal_exit(folder: Path):
-    r = ask(QApplication.activeWindow(), tr("La última vez Firu Player se cerró de golpe.\n\nQuedó anotado lo que "
+    r = ask(QApplication.activeWindow(), tr("La última vez FiruPlayer se cerró de golpe.\n\nQuedó anotado lo que "
                                             "estaba haciendo. Si querés ayudar a arreglarlo, mandame los archivos "
                                             "«cierre-anormal.log» y «errores.log» de la carpeta que se abre."),
             [("abrir", tr("Abrir la carpeta")), ("nada", tr("Ahora no"))])
@@ -6066,7 +6066,7 @@ def main():
             pass
     app = QApplication(sys.argv)
     files = [a for a in sys.argv[1:] if os.path.isfile(a)]
-    # instancia única: si ya hay un Firu Player abierto, le pasamos los archivos y listo
+    # instancia única: si ya hay un FiruPlayer abierto, le pasamos los archivos y listo
     from PySide6.QtCore import QLockFile
     import tempfile
     lock = QLockFile(os.path.join(tempfile.gettempdir(), instance_name() + ".lock"))

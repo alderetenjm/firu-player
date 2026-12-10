@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.4 beta] recompilada - 2026-12-10
+
+Misma 3.4 beta, recompilada al pasar el proyecto a GitHub.
+- El nombre que se ve pasa a ser **FiruPlayer**, todo junto: ventanas, menús, instalador, accesos directos y
+  «Agregar o quitar programas». Lo interno no cambia (carpeta de instalación, preferencias, registros, `FiruPlayer.exe`).
+  Al actualizar se borran los accesos viejos «Firu Player.lnk», así que no quedan dos.
+- Licencia GPL-3.0. El instalador lleva `LICENSE` y `THIRD-PARTY-LICENSES.md`.
+
 ## [3.4 beta] - 2026-12-06
 
 Feedback del usuario sobre la 3.3 beta (04/12, prueba de sincronía repetida, audio WA0062) y sus respuestas del 06/12.

@@ -1,4 +1,4 @@
-"""Arranca Firu Player. Si algo falla al abrir, lo muestra en una ventana y lo guarda en
+"""Arranca FiruPlayer. Si algo falla al abrir, lo muestra en una ventana y lo guarda en
 %APPDATA%\\FiruPlayer\\error.log (con pythonw no hay consola donde verlo)."""
 import os
 import runpy
@@ -28,10 +28,10 @@ except BaseException:
         import ctypes
         ctypes.windll.user32.MessageBoxW(
             None,
-            "Firu Player no pudo abrir.\n\n" + detalle[-1500:] +
+            "FiruPlayer no pudo abrir.\n\n" + detalle[-1500:] +
             "\n\nDetalle guardado en:\n" + log +
-            "\n\nVolver a correr «Instalar Firu Player» suele arreglarlo.",
-            "Firu Player", 0x10)
+            "\n\nVolver a correr «Instalar FiruPlayer» suele arreglarlo.",
+            "FiruPlayer", 0x10)
     except Exception:
         print(detalle, file=sys.stderr)
     sys.exit(1)

@@ -7,11 +7,11 @@ exit /b
 #>
 
 # =====================================================================================
-#  Instalador de Firu Player  (Windows 10 / 11, 64 bits)
+#  Instalador de FiruPlayer  (Windows 10 / 11, 64 bits)
 #  - Asistente con ventanas: elegir carpeta, acceso directo en el escritorio, "Abrir con".
-#  - Si Firu Player ya está instalado, lo actualiza en la misma carpeta (o lo repara).
+#  - Si FiruPlayer ya está instalado, lo actualiza en la misma carpeta (o lo repara).
 #  - Si está GabyPlayer 1.0 (el nombre anterior), lo reemplaza: aprovecha lo que ya estaba bajado
-#    (Python, libmpv, FFmpeg), lo desinstala y Firu Player trae solo sus preferencias, loops y recientes.
+#    (Python, libmpv, FFmpeg), lo desinstala y FiruPlayer trae solo sus preferencias, loops y recientes.
 #  - Baja de internet: Python 3.12 privado, PySide6, python-mpv, libmpv, FFmpeg y,
 #    si faltan, vulkan-1.dll y el runtime de Visual C++.
 #  - Con /desinstalar: desinstala (lo usa Configuración > Aplicaciones).
@@ -154,8 +154,13 @@ function Notificar-Explorador {
 
 function Accesos {
     $sh = New-Object -ComObject WScript.Shell
-    $inicio     = Join-Path ([Environment]::GetFolderPath('Programs')) 'Firu Player.lnk'
-    $escritorio = Join-Path ([Environment]::GetFolderPath('Desktop'))  'Firu Player.lnk'
+    $inicio     = Join-Path ([Environment]::GetFolderPath('Programs')) 'FiruPlayer.lnk'
+    $escritorio = Join-Path ([Environment]::GetFolderPath('Desktop'))  'FiruPlayer.lnk'
+    # 3.4 (10/12): el nombre pasó a «FiruPlayer»; se borran los accesos viejos «Firu Player.lnk» para que no queden dos
+    foreach ($viejo in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Firu Player.lnk'),
+                         (Join-Path ([Environment]::GetFolderPath('Desktop'))  'Firu Player.lnk'))) {
+        Remove-Item -LiteralPath $viejo -Force -ErrorAction SilentlyContinue
+    }
     $lista = @($inicio)
     if ($Sync.Escritorio) { $lista += $escritorio } else { Remove-Item -LiteralPath $escritorio -Force -ErrorAction SilentlyContinue }
     foreach ($lnk in $lista) {
@@ -164,31 +169,31 @@ function Accesos {
         $s.Arguments = "`"$Starter`""
         $s.WorkingDirectory = $Dir
         $s.IconLocation = "$Icon,0"
-        $s.Description = 'Firu Player - reproductor y editor de video'
+        $s.Description = 'FiruPlayer - reproductor y editor de video'
         $s.Save()
     }
 }
 
 function Asociaciones {
     $open = "`"$Exe`" `"$Starter`" `"%1`""
-    Set-RegDefault "$Classes\FiruPlayer.Video" 'Video (Firu Player)'
+    Set-RegDefault "$Classes\FiruPlayer.Video" 'Video (FiruPlayer)'
     Set-RegDefault "$Classes\FiruPlayer.Video\DefaultIcon" "`"$Icon`",0"
     Set-RegDefault "$Classes\FiruPlayer.Video\shell\open\command" $open
-    Set-RegDefault "$Classes\FiruPlayer.Edicion" 'Edición de Firu Player'
+    Set-RegDefault "$Classes\FiruPlayer.Edicion" 'Edición de FiruPlayer'
     Set-RegDefault "$Classes\FiruPlayer.Edicion\DefaultIcon" "`"$Icon`",0"
     Set-RegDefault "$Classes\FiruPlayer.Edicion\shell\open\command" $open
     foreach ($x in $Sync.EditExts) { Set-RegDefault "$Classes\$x" 'FiruPlayer.Edicion' }
 
     $appKey = "$Classes\Applications\FiruPlayer.exe"
     Clave $appKey
-    Set-ItemProperty -LiteralPath $appKey -Name 'FriendlyAppName' -Value 'Firu Player'
+    Set-ItemProperty -LiteralPath $appKey -Name 'FriendlyAppName' -Value 'FiruPlayer'
     Set-RegDefault "$appKey\DefaultIcon" "`"$Icon`",0"
     Set-RegDefault "$appKey\shell\open\command" $open
     Clave "$appKey\SupportedTypes"
 
     $cap = 'HKCU:\Software\FiruPlayer\Capabilities'
     Clave "$cap\FileAssociations"
-    Set-ItemProperty -LiteralPath $cap -Name 'ApplicationName' -Value 'Firu Player'
+    Set-ItemProperty -LiteralPath $cap -Name 'ApplicationName' -Value 'FiruPlayer'
     Set-ItemProperty -LiteralPath $cap -Name 'ApplicationDescription' -Value 'Reproductor y editor de video'
     foreach ($x in $Sync.EditExts) { Set-ItemProperty -LiteralPath "$cap\FileAssociations" -Name $x -Value 'FiruPlayer.Edicion' }
     foreach ($e in $Sync.VideoExts) {
@@ -212,7 +217,7 @@ function Registrar-Desinstalador {
     $k = $Sync.UninstKey
     $size = [int]((Get-ChildItem -LiteralPath $Dir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1KB)
     $props = @{
-        DisplayName = 'Firu Player'; DisplayVersion = $Sync.Version; Publisher = 'Firu Player'; Compilacion = $Sync.Build
+        DisplayName = 'FiruPlayer'; DisplayVersion = $Sync.Version; Publisher = 'FiruPlayer'; Compilacion = $Sync.Build
         DisplayIcon = "`"$Icon`""; InstallLocation = $Dir
         # <solo-cmd>
         UninstallString = "cmd.exe /c `"`"$Dir\instalador.cmd`" /desinstalar`""
@@ -233,7 +238,7 @@ function Registrar-Desinstalador {
 }
 
 # Reemplazar GabyPlayer 1.0 (el nombre anterior): se reusa lo ya bajado y se quita lo viejo de Windows.
-# Las preferencias quedan donde estaban: Firu Player las copia solo la primera vez que abre.
+# Las preferencias quedan donde estaban: FiruPlayer las copia solo la primera vez que abre.
 function Quitar-GabyPlayer {
     $old = $Sync.OldDir
     if (-not $old -or -not (Test-Path -LiteralPath $old)) { return }
@@ -271,7 +276,7 @@ function Quitar-GabyPlayer {
     if (@(Get-ChildItem -LiteralPath $old -Force -ErrorAction SilentlyContinue).Count -eq 0) {
         Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
     }
-    Log 'GabyPlayer 1.0 quitado (tus preferencias pasan a Firu Player la primera vez que lo abras).'
+    Log 'GabyPlayer 1.0 quitado (tus preferencias pasan a FiruPlayer la primera vez que lo abras).'
     $Sync.OldDir = $null
 }
 
@@ -286,7 +291,7 @@ function Instalar-Pasos {
     }
 
     # 1) Archivos del programa (venían adentro del instalador)
-    Paso 1 'Copiando los archivos de Firu Player'
+    Paso 1 'Copiando los archivos de FiruPlayer'
     Quitar-GabyPlayer
     Copy-Item -Path (Join-Path $Sync.AppSrc '*') -Destination $Dir -Recurse -Force
     # <solo-cmd>
@@ -320,7 +325,7 @@ function Instalar-Pasos {
     $stdzip = (Get-ChildItem -LiteralPath $PyDir -Filter 'python3*.zip' | Select-Object -First 1).Name
     [IO.File]::WriteAllText($pth.FullName, "$stdzip`r`n.`r`n..`r`nimport site`r`n")
     $py = Join-Path $PyDir 'python.exe'
-    # Ejecutable con nombre propio (pythonw.exe renombrado: así aparece "Firu Player" en Windows)
+    # Ejecutable con nombre propio (pythonw.exe renombrado: así aparece "FiruPlayer" en Windows)
     Copy-Item -LiteralPath (Join-Path $PyDir 'pythonw.exe') -Destination $Exe -Force
 
     # 3) Librerías de Python
@@ -432,7 +437,7 @@ print('Todo carga bien.')
     Asociaciones
 
     # 9) Configuración > Aplicaciones, con su botón Desinstalar
-    Paso 9 'Registrando Firu Player en Windows'
+    Paso 9 'Registrando FiruPlayer en Windows'
     [IO.File]::WriteAllText($compFile, $Sync.Componentes)
     Registrar-Desinstalador
     Notificar-Explorador
@@ -449,7 +454,9 @@ function Instalar-Motor {
 }
 
 function Desinstalar-Motor {
-    foreach ($lnk in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Firu Player.lnk'),
+    foreach ($lnk in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'FiruPlayer.lnk'),
+                       (Join-Path ([Environment]::GetFolderPath('Desktop'))  'FiruPlayer.lnk'),
+                       (Join-Path ([Environment]::GetFolderPath('Programs')) 'Firu Player.lnk'),
                        (Join-Path ([Environment]::GetFolderPath('Desktop'))  'Firu Player.lnk'))) {
         Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
     }
@@ -486,7 +493,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.IO.Compressi
 [Windows.Forms.Application]::EnableVisualStyles()
 
 function Mensaje([string]$texto, [string]$botones = 'OK', [string]$icono = 'Information') {
-    return [Windows.Forms.MessageBox]::Show($texto, 'Firu Player', [Windows.Forms.MessageBoxButtons]$botones,
+    return [Windows.Forms.MessageBox]::Show($texto, 'FiruPlayer', [Windows.Forms.MessageBoxButtons]$botones,
                                             [Windows.Forms.MessageBoxIcon]$icono)
 }
 
@@ -533,7 +540,7 @@ function Cerrar-FiruPlayer([string]$d) {
     while ($true) {
         $abiertos = @(Get-Process -Name FiruPlayer -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -like "$d*" })
         if ($abiertos.Count -eq 0) { return $true }
-        $r = Mensaje "Firu Player está abierto.`n`nGuardá lo que tengas, cerralo y tocá «Reintentar».`n«Ignorar» lo cierra sin guardar." 'AbortRetryIgnore' 'Warning'
+        $r = Mensaje "FiruPlayer está abierto.`n`nGuardá lo que tengas, cerralo y tocá «Reintentar».`n«Ignorar» lo cierra sin guardar." 'AbortRetryIgnore' 'Warning'
         if ($r -eq 'Abort') { return $false }
         if ($r -eq 'Ignore') { $abiertos | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800 }
     }
@@ -609,11 +616,11 @@ $global:Sync = [hashtable]::Synchronized(@{
 function Limpiar { Remove-Item -LiteralPath $Tmp -Recurse -Force -ErrorAction SilentlyContinue }
 
 # =====================================================================================
-#  Desinstalar (Configuración > Aplicaciones > Firu Player > Desinstalar)
+#  Desinstalar (Configuración > Aplicaciones > FiruPlayer > Desinstalar)
 # =====================================================================================
 if ($env:GP_ARGS -match '/desinstalar') {
     $d = if ($prevDir) { $prevDir } else { Split-Path -Parent $env:GP_SELF }
-    if ((Mensaje "¿Desinstalar Firu Player?`n`nCarpeta: $d`n`nTus preferencias y tus videos no se tocan." 'YesNo' 'Question') -ne 'Yes') { Limpiar; exit 0 }
+    if ((Mensaje "¿Desinstalar FiruPlayer?`n`nCarpeta: $d`n`nTus preferencias y tus videos no se tocan." 'YesNo' 'Question') -ne 'Yes') { Limpiar; exit 0 }
     if (-not (Carpeta-Escribible $d) -and -not (Es-Admin)) {
         if (-not (Relanzar-Admin '/desinstalar' '' '')) { Mensaje 'Hace falta permiso de administrador para desinstalar de esa carpeta.' 'OK' 'Warning' | Out-Null }
         Limpiar; exit 0
@@ -624,7 +631,7 @@ if ($env:GP_ARGS -match '/desinstalar') {
     Iniciar-Variables
     try {
         Desinstalar-Motor
-        Mensaje 'Firu Player se desinstaló.' | Out-Null
+        Mensaje 'FiruPlayer se desinstaló.' | Out-Null
     } catch { Mensaje "No se pudo desinstalar del todo:`n$($_.Exception.Message)" 'OK' 'Error' | Out-Null }
     Limpiar; exit 0
 }
@@ -646,7 +653,7 @@ function Pt($x, $y) { New-Object Drawing.Point($x, $y) }
 function Tam($w, $h) { New-Object Drawing.Size($w, $h) }
 
 $form = Nuevo Windows.Forms.Form @{
-    Text = 'Instalar Firu Player'; ClientSize = (Tam 560 420); FormBorderStyle = 'FixedDialog'; MaximizeBox = $false
+    Text = 'Instalar FiruPlayer'; ClientSize = (Tam 560 420); FormBorderStyle = 'FixedDialog'; MaximizeBox = $false
     StartPosition = 'CenterScreen'; Font = $fuente
 }
 try { $form.Icon = New-Object Drawing.Icon((Join-Path $AppSrc 'icono.ico')) } catch {}
@@ -674,9 +681,9 @@ $txtDir = Nuevo Windows.Forms.TextBox @{ Location = (Pt 24 90); Size = (Tam 412 
 $btnCambiar = Nuevo Windows.Forms.Button @{ Location = (Pt 444 88); Size = (Tam 92 28); Text = 'Cambiar…' }
 $lblEspacio = Nuevo Windows.Forms.Label @{ Location = (Pt 24 120); Size = (Tam 512 36); ForeColor = [Drawing.Color]::DimGray }
 $chkEsc = Nuevo Windows.Forms.CheckBox @{ Location = (Pt 24 162); Size = (Tam 512 24); Text = 'Crear un acceso directo en el escritorio'; Checked = $true }
-$chkAbrir = Nuevo Windows.Forms.CheckBox @{ Location = (Pt 24 188); Size = (Tam 512 24); Text = 'Ofrecer Firu Player en «Abrir con» de los videos (.mp4, .mov, .mkv…)'; Checked = $true }
+$chkAbrir = Nuevo Windows.Forms.CheckBox @{ Location = (Pt 24 188); Size = (Tam 512 24); Text = 'Ofrecer FiruPlayer en «Abrir con» de los videos (.mp4, .mov, .mkv…)'; Checked = $true }
 $lblNet = Nuevo Windows.Forms.Label @{ Location = (Pt 24 226); Size = (Tam 512 50); ForeColor = [Drawing.Color]::DimGray
-    Text = 'Hace falta internet: se bajan Python, el motor de video y FFmpeg (la primera vez, unos 300 MB; en las actualizaciones, sólo lo nuevo). Las ediciones (.firuedit y las .gabyedit de antes) se abren siempre con Firu Player.' }
+    Text = 'Hace falta internet: se bajan Python, el motor de video y FFmpeg (la primera vez, unos 300 MB; en las actualizaciones, sólo lo nuevo). Las ediciones (.firuedit y las .gabyedit de antes) se abren siempre con FiruPlayer.' }
 $p1.Controls.AddRange(@($lblIntro, $lblCarpeta, $txtDir, $btnCambiar, $lblEspacio, $chkEsc, $chkAbrir, $lblNet))
 
 # --- Página 2: progreso ---
@@ -691,7 +698,7 @@ $p2.Controls.AddRange(@($lblPaso, $lblDet, $bar, $txtLog))
 # --- Página 3: final ---
 $p3 = Nuevo Windows.Forms.Panel @{ Location = (Pt 0 78); Size = (Tam 560 286); Visible = $false }
 $lblFin = Nuevo Windows.Forms.Label @{ Location = (Pt 24 18); Size = (Tam 512 150) }
-$chkAbrirYa = Nuevo Windows.Forms.CheckBox @{ Location = (Pt 24 176); Size = (Tam 512 24); Text = 'Abrir Firu Player ahora'; Checked = $true }
+$chkAbrirYa = Nuevo Windows.Forms.CheckBox @{ Location = (Pt 24 176); Size = (Tam 512 24); Text = 'Abrir FiruPlayer ahora'; Checked = $true }
 $p3.Controls.AddRange(@($lblFin, $chkAbrirYa))
 
 $form.Controls.AddRange(@($cab, $linea, $p1, $p2, $p3, $linea2, $lnkDetalles, $btnOk, $btnCancel))
@@ -699,14 +706,14 @@ $form.AcceptButton = $btnOk
 
 # --- Textos según el modo ---
 switch ($modo) {
-    'instalar'   { $titulo.Text = "Instalar Firu Player"; $btnOk.Text = 'Instalar'
-                   $lblIntro.Text = "Este asistente instala Firu Player $Version, el reproductor y editor de video.`nElegí dónde instalarlo y tocá «Instalar»." }
-    'actualizar' { $titulo.Text = "Actualizar Firu Player"; $btnOk.Text = 'Actualizar'
-                   $lblIntro.Text = $(if ($prevVer -eq $Version) { "Ya tenés Firu Player $Version, compilado el $prevBuild. Esto lo actualiza a la compilación del $Build.`nTus preferencias, loops y recientes se conservan." } else { "Ya tenés Firu Player $prevVer. Esto lo actualiza a la versión $Version.`nTus preferencias, loops y recientes se conservan." }) }
-    'reemplazar' { $titulo.Text = "Instalar Firu Player"; $btnOk.Text = 'Instalar'
-                   $lblIntro.Text = "Ya tenés GabyPlayer $($oldVer). Firu Player $Version es la versión nueva, con otro nombre.`nLo reemplaza, aprovecha lo que ya estaba bajado y se lleva tus preferencias, loops y recientes." }
-    'reparar'    { $titulo.Text = "Reparar Firu Player"; $btnOk.Text = 'Reparar'
-                   $lblIntro.Text = "Firu Player $Version ya está instalado. Podés repararlo (vuelve a copiar los archivos y baja lo que falte) o cambiar las opciones." }
+    'instalar'   { $titulo.Text = "Instalar FiruPlayer"; $btnOk.Text = 'Instalar'
+                   $lblIntro.Text = "Este asistente instala FiruPlayer $Version, el reproductor y editor de video.`nElegí dónde instalarlo y tocá «Instalar»." }
+    'actualizar' { $titulo.Text = "Actualizar FiruPlayer"; $btnOk.Text = 'Actualizar'
+                   $lblIntro.Text = $(if ($prevVer -eq $Version) { "Ya tenés FiruPlayer $Version, compilado el $prevBuild. Esto lo actualiza a la compilación del $Build.`nTus preferencias, loops y recientes se conservan." } else { "Ya tenés FiruPlayer $prevVer. Esto lo actualiza a la versión $Version.`nTus preferencias, loops y recientes se conservan." }) }
+    'reemplazar' { $titulo.Text = "Instalar FiruPlayer"; $btnOk.Text = 'Instalar'
+                   $lblIntro.Text = "Ya tenés GabyPlayer $($oldVer). FiruPlayer $Version es la versión nueva, con otro nombre.`nLo reemplaza, aprovecha lo que ya estaba bajado y se lleva tus preferencias, loops y recientes." }
+    'reparar'    { $titulo.Text = "Reparar FiruPlayer"; $btnOk.Text = 'Reparar'
+                   $lblIntro.Text = "FiruPlayer $Version ya está instalado. Podés repararlo (vuelve a copiar los archivos y baja lo que falte) o cambiar las opciones." }
 }
 $subtitulo.Text = "Versión $Version (compilada el $Build)"
 $form.Text = $titulo.Text
@@ -751,7 +758,7 @@ Actualizar-Espacio
 
 $btnCambiar.Add_Click({
     $dlg = New-Object Windows.Forms.FolderBrowserDialog
-    $dlg.Description = 'Elegí dónde instalar Firu Player (se crea una carpeta «FiruPlayer» adentro):'
+    $dlg.Description = 'Elegí dónde instalar FiruPlayer (se crea una carpeta «FiruPlayer» adentro):'
     $dlg.ShowNewFolderButton = $true
     $actual = Normalizar $txtDir.Text
     $padre = if ($actual) { Split-Path -Parent $actual } else { $null }
@@ -777,7 +784,7 @@ function Iniciar-Trabajo {
     $Sync.Fin = $null; $Sync.Error = $null; $Sync.Pct = 0; $Sync.Paso = 'Preparando…'; $Sync.Detalle = ''
     $p1.Visible = $false; $p3.Visible = $false; $p2.Visible = $true
     $lnkDetalles.Visible = $true; $btnOk.Visible = $false; $btnCancel.Text = 'Cancelar'; $btnCancel.Enabled = $true
-    $titulo.Text = switch ($modo) { 'instalar' { 'Instalando Firu Player…' } 'reemplazar' { 'Instalando Firu Player…' } 'actualizar' { 'Actualizando Firu Player…' } default { 'Reparando Firu Player…' } }
+    $titulo.Text = switch ($modo) { 'instalar' { 'Instalando FiruPlayer…' } 'reemplazar' { 'Instalando FiruPlayer…' } 'actualizar' { 'Actualizando FiruPlayer…' } default { 'Reparando FiruPlayer…' } }
     $global:Estado = 'trabajando'
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
@@ -803,10 +810,10 @@ $timer.Add_Tick({
             $global:Estado = 'listo'
             $titulo.Text = '¡Listo!'
             $hecho = switch ($modo) { 'instalar' { 'quedó instalado' } 'reemplazar' { 'quedó instalado en lugar de GabyPlayer' } 'actualizar' { "se actualizó a la versión $Version" } default { 'quedó reparado' } }
-            $lblFin.Text = "Firu Player $hecho.`n`n" +
+            $lblFin.Text = "FiruPlayer $hecho.`n`n" +
                 "• Está en el menú Inicio$(if ($chkEsc.Checked) { ' y en el escritorio' }).`n" +
-                $(if ($chkAbrir.Checked) { "• Para abrir un video: clic derecho > Abrir con > Firu Player.`n   Para que los abra siempre: Abrir con > Elegir otra aplicación > Firu Player > «Siempre».`n" } else { '' }) +
-                "• Para actualizar más adelante: abrir el instalador nuevo.`n• Para desinstalar: Configuración > Aplicaciones > Firu Player."
+                $(if ($chkAbrir.Checked) { "• Para abrir un video: clic derecho > Abrir con > FiruPlayer.`n   Para que los abra siempre: Abrir con > Elegir otra aplicación > FiruPlayer > «Siempre».`n" } else { '' }) +
+                "• Para actualizar más adelante: abrir el instalador nuevo.`n• Para desinstalar: Configuración > Aplicaciones > FiruPlayer."
             $lblFin.ForeColor = [Drawing.SystemColors]::ControlText
             $chkAbrirYa.Visible = $true
             $btnOk.Text = 'Finalizar'; $btnCancel.Visible = $false; $lnkDetalles.Visible = $true
@@ -829,7 +836,7 @@ $btnOk.Add_Click({
             $d = Normalizar $txtDir.Text
             if (-not $d) { Mensaje 'Elegí una carpeta válida.' 'OK' 'Warning' | Out-Null; return }
             if (-not [Environment]::Is64BitOperatingSystem -or [Environment]::OSVersion.Version.Major -lt 10) {
-                Mensaje 'Firu Player necesita Windows 10 u 11 de 64 bits.' 'OK' 'Error' | Out-Null; return
+                Mensaje 'FiruPlayer necesita Windows 10 u 11 de 64 bits.' 'OK' 'Error' | Out-Null; return
             }
             if (-not $prevDir -and (Test-Path -LiteralPath $d) -and -not (Test-Path -LiteralPath (Join-Path $d 'iniciar.pyw')) -and
                 @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue).Count -gt 0) {

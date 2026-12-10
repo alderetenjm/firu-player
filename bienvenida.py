@@ -160,7 +160,7 @@ class Wizard(QDialog):
                 it.widget().deleteLater()
             elif it.layout():
                 self._clear(it.layout())
-        self.setWindowTitle(tr("Firu Player {v}: configuración inicial", v=self.fp.APP_VERSION))
+        self.setWindowTitle(tr("FiruPlayer {v}: configuración inicial", v=self.fp.APP_VERSION))
         self.step_lbl = QLabel(tr("Paso {n} de {t}", n=self._shown_step(), t=5))
         self.step_lbl.setObjectName("welcomeSub")
         self._root.addWidget(self.step_lbl)
@@ -199,7 +199,7 @@ class Wizard(QDialog):
     def go(self, i: int):
         self.index = max(0, min(self.PAGES - 1, i))
         self.body.setCurrentIndex(self.index)
-        titles = [_("Bienvenido a Firu Player"), _("¿Para qué lo vas a usar?"), _("Configuración rápida"),
+        titles = [_("Bienvenido a FiruPlayer"), _("¿Para qué lo vas a usar?"), _("Configuración rápida"),
                   _("Listo: atajos y dónde cambiar todo")]
         self.title.setText(titles[self.index])
         self.step_lbl.setText(tr("Paso {n} de {t}", n=self._shown_step(), t=5))
@@ -211,7 +211,7 @@ class Wizard(QDialog):
     def _page_idioma(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        t = QLabel(_("Firu Player es un reproductor y editor de videos simple: mirás, cortás, sumás videos, dibujás "
+        t = QLabel(_("FiruPlayer es un reproductor y editor de videos simple: mirás, cortás, sumás videos, dibujás "
                      "correcciones y exportás, todo en tu PC."))
         t.setWordWrap(True)
         lay.addWidget(t)
@@ -334,7 +334,7 @@ class Wizard(QDialog):
         t.setWordWrap(True)
         lay.addWidget(t)
         if sys.platform == "win32":
-            d = QPushButton(_("Usar Firu Player para abrir mis videos"))
+            d = QPushButton(_("Usar FiruPlayer para abrir mis videos"))
             d.setToolTip(_("Abre la configuración de aplicaciones predeterminadas de Windows."))
             d.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("ms-settings:defaultapps")))
             lay.addWidget(d, 0, Qt.AlignLeft)

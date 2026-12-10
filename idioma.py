@@ -1,4 +1,4 @@
-"""Idioma de Firu Player: español (como está escrito el código) o inglés.
+"""Idioma de FiruPlayer: español (como está escrito el código) o inglés.
 
 Los textos se escriben en español dentro de _("..."). Con el idioma en inglés, _() busca la traducción en EN
 (textos_en.py); si no la encuentra, deja el español. El idioma se elige al arrancar (Preferencias → General) y vale

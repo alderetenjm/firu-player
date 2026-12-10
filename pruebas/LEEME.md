@@ -1,4 +1,4 @@
-# Pruebas automáticas de Firu Player
+# Pruebas automáticas de FiruPlayer
 
 Pensadas para correr en Linux con una pantalla virtual (Xvfb). Necesitan ffmpeg/ffprobe, libmpv, PySide6 y
 python-mpv instalados.
