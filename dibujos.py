@@ -20,7 +20,8 @@ import os
 from dataclasses import dataclass, field, replace
 
 FORMAT = "firudibujos"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2                                     # 3.5: cada dibujo con su duración (el 1 se sigue leyendo)
+MAX_CUADROS = 9999
 EXT = ".firudibujos"
 TEXT_SIZES = (0.025, 0.035, 0.05, 0.07, 0.1)          # 5 tamaños de letra (fracción del ancho)
 
@@ -30,6 +31,8 @@ class Dibujo:
     ops: tuple = ()
     nota: str = ""
     opacidad: float = 1.0
+    cuadros: int = 1                 # 3.5: cuántos cuadros dura (del original; ver edicion.Doc.drawing_intervals)
+    hasta_fin_clip: bool = False     # 3.5: dura hasta el final de su tramo, aunque el tramo cambie de largo
 
     @property
     def vacio(self) -> bool:
@@ -41,6 +44,10 @@ class Dibujo:
 
     def con_nota(self, nota: str) -> "Dibujo":
         return replace(self, nota=nota)
+
+    def con_duracion(self, cuadros: int, hasta_fin_clip: bool | None = None) -> "Dibujo":
+        fin = self.hasta_fin_clip if hasta_fin_clip is None else bool(hasta_fin_clip)
+        return replace(self, cuadros=max(1, min(MAX_CUADROS, int(cuadros))), hasta_fin_clip=fin)
 
     def con_opacidad(self, o: float) -> "Dibujo":
         return replace(self, opacidad=max(0.05, min(1.0, float(o))))
@@ -119,7 +126,12 @@ def _op_from_json(d) -> tuple:
 
 
 def dibujo_to_json(d: Dibujo) -> dict:
-    return {"nota": d.nota, "opacidad": d.opacidad, "trazos": [_op_to_json(o) for o in d.ops]}
+    j = {"nota": d.nota, "opacidad": d.opacidad, "trazos": [_op_to_json(o) for o in d.ops]}
+    if d.cuadros != 1:
+        j["cuadros"] = int(d.cuadros)
+    if d.hasta_fin_clip:
+        j["hasta_fin_clip"] = True
+    return j
 
 
 def dibujo_from_json(j: dict) -> Dibujo:
@@ -129,7 +141,12 @@ def dibujo_from_json(j: dict) -> Dibujo:
             ops.append(_op_from_json(o))
         except (ValueError, IndexError, TypeError):
             continue                     # un trazo de una versión más nueva: se saltea
-    return Dibujo(tuple(ops), str(j.get("nota", "")), float(j.get("opacidad", 1.0)))
+    try:
+        n = max(1, min(MAX_CUADROS, int(j.get("cuadros", 1) or 1)))
+    except (TypeError, ValueError):
+        n = 1
+    return Dibujo(tuple(ops), str(j.get("nota", "")), float(j.get("opacidad", 1.0)), n,
+                  bool(j.get("hasta_fin_clip", False)))
 
 
 class FormatoError(Exception):
