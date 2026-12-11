@@ -10,4 +10,4 @@
 | T-06 | Sincro que aprende | CA-9 | `prueba_35_modelo` | hecha |
 | T-07 | Vulkan en el instalador | CA-10 | `prueba_instalador`, Actions | hecha |
 | T-08 | Versión 3.5 beta, textos en inglés, CHANGELOG, notas de la versión | CA-11 | `prueba_acerca`, `prueba_idioma` | hecha |
-| T-09 | Suite completa + revisión independiente contra la SPEC | todos | salidas | pendiente |
+| T-09 | Suite completa + revisión independiente contra la SPEC | todos | salidas | hecha (revisión: 11 hallazgos, se corrigieron los 11) |
