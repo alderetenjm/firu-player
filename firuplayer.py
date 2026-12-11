@@ -91,7 +91,7 @@ from iconos import icon
 from miniaturas import HOVER, PREFETCH, THUMB_W, ThumbnailWorker
 import dibujos as DB
 from dibujos import Dibujo
-from dibujo_vista import COLORS, DrawLayer, NotesPanel, ToolPalette, render_image
+from dibujo_vista import COLORS, DrawLayer, NotesPanel, ToolPalette, render_image, render_stack
 from edicion import (EDIT_EXT, EDIT_EXTS, EPS, FIT_MODES, IMAGE_EXTS, PRESETS, SHORT, export_args_opts, sequence_pattern, Doc,
                      ProbeError, Segment, cleanup_temp, compose_transform, export_args, find_tool, image_segment, is_image, natural_key,
                      quarter_turns,
@@ -200,6 +200,7 @@ class Store:
         self.data.setdefault("export_notes", "preguntar")      # notas: preguntar | subtitulos | archivo | no
         self.data.setdefault("rot_size", "preguntar")      # 3.0: girar cambia el tamaño: preguntar | seguir | mantener
         self.data.setdefault("rot_corners", "negro")       # 3.0: ángulo libre: negro | llenar | preguntar
+        self.data.setdefault("long_cuts", "imagen")             # 3.5: dibujos largos al cortar: imagen | cuadros
         self.data.setdefault("import_conflict", "preguntar")   # cuadro con dibujo: preguntar | reemplazar | ...
 
     def save(self):
@@ -696,6 +697,7 @@ class Timeline(QWidget):
         self.sel: tuple[float, float] | None = None
         self.joins: list[float] = []
         self.marks: list[float] = []       # cuadros con dibujo (2.0)
+        self.spans: list[tuple[float, float]] = []   # 3.5: (desde, hasta) de los dibujos de más de un cuadro
         self.dragging = False
         self.dark = True                   # las barras flotan siempre oscuras: la línea de tiempo usa colores claros
         self._sel_anchor: float | None = None
@@ -777,6 +779,12 @@ class Timeline(QWidget):
                 for xx, dirn in ((a, 1), (b, -1)):
                     p.drawPolygon(QPolygonF([QPointF(xx, track.bottom() + 4), QPointF(xx + 6 * dirn, h - 1),
                                              QPointF(xx, h - 1)]))
+            if self.spans:                     # 3.5: una raya del largo de cada dibujo largo
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 80, 70, 210))
+                for a, b in self.spans:
+                    xa, xb = self._x(a), self._x(b)
+                    p.drawRect(QRectF(xa, 3.5, max(2.0, xb - xa), 2.5))
             if self.marks:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(255, 80, 70))
@@ -1049,8 +1057,10 @@ _NOTE_SAVE: list = [None]
 
 
 def apply_note_frames():
-    """Pasarle a edicion la preferencia de cuántos cuadros dura cada nota como subtítulo."""
+    """Pasarle a edicion la preferencia de cuántos cuadros dura cada nota como subtítulo (y, 3.5, qué hacen los
+    dibujos largos al cortar cuadros)."""
     import edicion as E
+    E.Doc.long_mode = "cuadros" if pref("long_cuts", "imagen") == "cuadros" else "imagen"
     try:
         E.NOTE_FRAMES[0] = max(1, min(300, int(pref("note_frames", 1) or 1)))
     except (TypeError, ValueError):
@@ -1326,6 +1336,7 @@ class PlayerWindow(QMainWindow):
         self.notes.note_edited.connect(self._note_edited)
         self.notes.delete_drawing.connect(self.delete_drawing_current)
         self.notes.frames_changed.connect(set_note_frames)
+        self.notes.duration_changed.connect(self._duration_edited)
         self.notes.set_frames(pref("note_frames", 1))
         self.notes.hide()
         self.draw_timer = QTimer(self, interval=0, singleShot=True, timeout=self._refresh_draw_ui)
@@ -3137,9 +3148,7 @@ class PlayerWindow(QMainWindow):
         fresh = [dataclasses.replace(sg, uid=new_uid()) for sg in CLIPBOARD]
         moved = {}
         for old, sg in zip(CLIPBOARD, fresh):
-            for (u, n), d in CUT_DRAWINGS.items():
-                if u == old.uid and sg.first_frame() <= n < sg.first_frame() + sg.frame_count():
-                    moved[(sg.uid, n)] = d
+            moved.update(moved_drawings(CUT_DRAWINGS, old.uid, sg))
         CUT_DRAWINGS = {}
         if moved:
             self.doc.change_drawings({**self.doc.drawings, **moved})
@@ -3184,9 +3193,18 @@ class PlayerWindow(QMainWindow):
         return self.width_level / 1000.0
 
     def _draw_key(self):
+        """La clave del dibujo que se edita en este cuadro (3.5: el de arriba de los que se ven acá, aunque haya
+        empezado antes; si no hay ninguno, la del cuadro)."""
         if self.doc.empty:
             return None
-        return self.doc.key_at_frame(self.doc.global_frame(self.position()))
+        return self._edit_key(self.doc.global_frame(self.position()))
+
+    def _drawings_at(self, k: int) -> list:
+        return [(key, d) for _a, _b, key, d, iv in self._spans() if any(a <= k < b for a, b in iv)]
+
+    def _edit_key(self, k: int):
+        at = self._drawings_at(k)
+        return at[-1][0] if at else self.doc.key_at_frame(k)
 
     def toggle_draw_mode(self):
         self.set_draw_mode(not self.draw_mode)
@@ -3298,6 +3316,19 @@ class PlayerWindow(QMainWindow):
             self.doc.change_drawings(drw, note_of=key)      # escribir de corrido = un solo paso de deshacer
             self._after_drawing_change()
 
+    def _duration_edited(self, key, n: int, to_end: bool):
+        """3.5: la duración del dibujo, cambiada desde el panel de notas. n = cuadros en el original."""
+        if key is None or self.doc.empty:
+            return
+        d = self.doc.drawings.get(key)
+        if d is None:
+            return
+        nd = d.con_duracion(n, to_end)
+        if nd != d:
+            trace("duración del dibujo:", "todo el clip" if nd.hasta_fin_clip else f"{nd.cuadros} cuadros",
+                  self._where())
+            self._set_drawing(key, nd)
+
     def _go_to_drawing(self, k: int):
         self.player.pause = True
         self.go_to_frame(k)
@@ -3326,30 +3357,49 @@ class PlayerWindow(QMainWindow):
         except Exception:
             paused = True
         frame = self.doc.global_frame(self.timeline.position if self.scrubbing else self.position())
-        key = self.doc.key_at_frame(frame)
-        cur = self.doc.drawings.get(key) if key else None
+        at = self._drawings_at(frame)          # 3.5: los dibujos que se ven en este cuadro (el último, encima)
+        key = at[-1][0] if at else self.doc.key_at_frame(frame)
+        cur = at[-1][1] if at else None
+        below = [d for _k, d in at[:-1]]
         if self.layer.editor is not None and key != getattr(self.layer, "text_key", None):
             self.layer._cancel_text()            # el texto a medio escribir era de otro cuadro
         show = cur if (paused or self.draw_mode) else None
-        if show is not self.layer.drawing or self.draw_mode:
+        show_below = below if (paused or self.draw_mode) else []
+        if show is not self.layer.drawing or show_below != self.layer.below or self.draw_mode:
             self.layer.drawing = show
+            self.layer.below = show_below
             self.layer.update()
-        vis = self._visible()
-        marks = [self.doc.time_of_global_frame(k) for k, _key, _d in vis]
-        if marks != self.timeline.marks:
+        spans = self._spans()
+        marks = [self.doc.time_of_global_frame(a) for a, _b, _key, _d, _iv in spans]
+        bars = [(self.doc.time_of_global_frame(a), self.doc.time_of_global_frame(b) if b < self.doc.total_frames()
+                 else self.doc.duration) for a0, _b0, _key, _d, iv in spans if _b0 - a0 > 1 for a, b in iv]
+        if marks != self.timeline.marks or bars != self.timeline.spans:
             self.timeline.marks = marks
+            self.timeline.spans = bars
             self.timeline.update()
         if self.draw_mode:
             self.palette.set_opacity(cur.opacidad if cur else self.draw_opacity)
         if self.notes_open and (paused or self.draw_mode):
-            self.notes.refresh([(k, d) for k, _key, d in vis], frame, cur, self._fmt_frame, key)
+            info_cur = None
+            if cur is not None:
+                sp = next(x for x in spans if x[2] == key)
+                seen = sum(b - a for a, b in sp[4])
+                info_cur = {"seen": seen, "clip": cur.hasta_fin_clip,
+                            "short": (not cur.hasta_fin_clip and self.doc.long_mode == "imagen"
+                                      and seen < cur.cuadros)}
+            self.notes.refresh([(a, d, b) for a, b, _key, d, _iv in spans], frame, cur, self._fmt_frame, key,
+                               info_cur)
+
+    def _spans(self):
+        """drawing_spans() con caché (se recalcula sólo si cambió la película, algún dibujo o la preferencia)."""
+        ck = (id(self.doc.segments), len(self.doc.segments), id(self.doc.drawings), self.doc.long_mode)
+        if getattr(self, "_vis_key", None) != ck:
+            self._vis_key, self._vis = ck, self.doc.drawing_spans()
+        return self._vis
 
     def _visible(self):
-        """visible_drawings() con caché (se recalcula sólo si cambió la película o algún dibujo)."""
-        ck = (id(self.doc.segments), len(self.doc.segments), id(self.doc.drawings))
-        if getattr(self, "_vis_key", None) != ck:
-            self._vis_key, self._vis = ck, self.doc.visible_drawings()
-        return self._vis
+        """visible_drawings() con caché."""
+        return [(a, key, d) for a, _b, key, d, _iv in self._spans()]
 
     # --- recuperación si el programa se cuelga (REQ-B4-09) ---
     def _recovery_dir(self) -> Path:
@@ -3402,7 +3452,9 @@ class PlayerWindow(QMainWindow):
         origen = {"nombre": base.name, "ancho": W, "alto": H, "cps": self._fps(),
                   "cuadros": self.doc.total_frames()}
         try:
-            DB.exportar(out, [(k, d) for k, _key, d in vis], origen)
+            total = self.doc.total_frames()
+            items = saved_items(self.doc.drawing_spans(), {k: k for k in range(total)}, total)   # 3.5: con su largo
+            DB.exportar(out, items, origen)
         except OSError as e:
             QMessageBox.warning(self, APP_NAME, tr("No pude guardar:\n\n{a0}", a0=e))
             return False
@@ -3496,7 +3548,7 @@ class PlayerWindow(QMainWindow):
         if mode == "preguntar":
             dlg = ask(self, _("Este video tiene dibujos. ¿Cómo lo exporto?"),
                       [("con", _("Con los dibujos")), ("sin", _("Sin los dibujos"))],
-                      detail=_("Cada dibujo se ve un solo cuadro, en su lugar."), pref_tab=_("Edición"))
+                      detail=_("Cada dibujo se ve en su lugar, todos los cuadros que dura."), pref_tab=_("Edición"))
             if dlg is None:
                 return None
             mode = dlg.choice
@@ -3523,23 +3575,15 @@ class PlayerWindow(QMainWindow):
         from edicion import temp_dir
         W, H = self.doc.frame_size()
         tmp = temp_dir()
-        pngs, notes = {}, {}
         from edicion import movie_fps, output_frame_map
         kmap = output_frame_map(self.doc, movie_fps(self.doc))
-        groups: dict = {}                       # dos dibujos en el mismo cuadro del video exportado: se juntan
-        for k, _key, d in self.doc.visible_drawings():
-            K = kmap.get(k, k)
-            if K in groups:
-                k0, d0 = groups[K]
-                groups[K] = (k0, d0.junto_con(d))
-            else:
-                groups[K] = (k, d)
-        for k, d in groups.values():
-            p = os.path.join(tmp, f"dibujo_{id(self)}_{k}.png")
-            render_image(d, W, H).save(p)
-            pngs[k] = p
-            if d.nota.strip():
-                notes[k] = d.nota.strip()
+        pieces, notes, note_lens, starts = overlay_pieces(self.doc.drawing_spans())
+        pngs, lens = {}, {}
+        for a, b, ds in pieces:
+            p = os.path.join(tmp, f"dibujo_{id(self)}_{a}.png")
+            render_stack(ds, W, H).save(p)
+            pngs[a] = p
+            lens[a] = b - a
         blank = os.path.join(tmp, f"vacio_{W}x{H}.png")
         if not os.path.exists(blank):
             img = QImage(W, H, QImage.Format_ARGB32_Premultiplied)
@@ -3547,7 +3591,8 @@ class PlayerWindow(QMainWindow):
             img.save(blank)
         if notes_mode == "subtitulos" and container not in ("mp4", "mov", "mkv"):
             notes_mode = "txt_srt"             # GIF, imágenes, WebM…: las notas van en archivos al lado
-        return {"pngs": pngs, "blank": blank, "notes": notes, "notes_mode": notes_mode, "kmap": kmap,
+        return {"pngs": pngs, "lens": lens, "starts": starts, "note_lens": note_lens,
+                "blank": blank, "notes": notes, "notes_mode": notes_mode, "kmap": kmap,
                 "fps": movie_fps(self.doc)}
 
     def _write_notes_file(self, out: str, overlay: dict | None):
@@ -3559,10 +3604,11 @@ class PlayerWindow(QMainWindow):
             mode = "txt_srt"
         if not overlay or mode not in ("txt", "srt", "txt_srt") or not overlay.get("notes"):
             return
-        from edicion import srt_text, movie_fps
+        from edicion import srt_text, movie_fps, out_lens
         fps = overlay.get("fps") or movie_fps(self.doc)
         kmap = overlay.get("kmap") or {}
         notes = {kmap.get(k, k): t for k, t in overlay["notes"].items()}
+        nlens = out_lens(overlay.get("note_lens") or {}, kmap) if kmap else dict(overlay.get("note_lens") or {})
         total = max(kmap.values(), default=self.doc.total_frames() - 1) + 1
         p = Path(out)
         try:
@@ -3571,7 +3617,7 @@ class PlayerWindow(QMainWindow):
                          + t.replace("\n", " / ") for K, t in sorted(notes.items())]
                 p.with_name(f"{p.stem}_notas.txt").write_text("\r\n".join(lines) + "\r\n", "utf-8-sig")
             if mode in ("srt", "txt_srt"):
-                p.with_name(f"{p.stem}.srt").write_text(srt_text(notes, fps, total=total), "utf-8-sig")
+                p.with_name(f"{p.stem}.srt").write_text(srt_text(notes, fps, total=total, lens=nlens), "utf-8-sig")
         except (OSError, ValueError, KeyError, IndexError) as e:
             QMessageBox.warning(self, APP_NAME, tr("No pude guardar:\n\n{a0}", a0=e))
 
@@ -3738,16 +3784,14 @@ class PlayerWindow(QMainWindow):
         from edicion import movie_fps, output_frame_map, temp_dir, MKV_EDIT_OPTS, mkv_copy_args
         apply_note_frames()
         plain = plain_movie(self.doc)
-        vis = self.doc.visible_drawings()
+        spans = self.doc.drawing_spans()
         fps = movie_fps(self.doc)
-        kmap = {k: k for k, _key, _d in vis} if plain else output_frame_map(self.doc, fps)
-        groups: dict = {}            # dos cuadros de origen en el mismo cuadro guardado (otros cps): se juntan
-        for k, _key, d in vis:
-            if k in kmap:
-                K = kmap[k]
-                groups[K] = (groups[K][0], groups[K][1].junto_con(d)) if K in groups else (k, d)
-        items = sorted((K, d) for K, (_k0, d) in groups.items())
+        total = self.doc.total_frames()
+        kmap = {k: k for k in range(total)} if plain else output_frame_map(self.doc, fps)
+        # 3.5: un dibujo por pedazo visible, con su largo en cuadros del video guardado (ahí ya no hay tramos)
+        items = saved_items(spans, kmap, (max(kmap.values()) + 1) if kmap else total)
         notes = {K: d.nota.strip() for K, d in items if d.nota.strip()}
+        nlens = {K: d.cuadros for K, d in items if d.nota.strip()}
         p = Path(out)
         tmp = str(p.with_name(f".{p.stem}.firutmp.mkv"))
         try:
@@ -3757,11 +3801,11 @@ class PlayerWindow(QMainWindow):
             DB.exportar(attach, items, {"nombre": base.name, "ancho": W, "alto": H, "cps": float(fps),
                                         "cuadros": self.doc.total_frames()})
             if plain:
-                args = ["-nostdin"] + mkv_copy_args(self.doc, tmp, notes, attach)
+                args = ["-nostdin"] + mkv_copy_args(self.doc, tmp, notes, attach, nlens)
             else:
-                ov = {"pngs": {k0: None for _K, (k0, _d) in groups.items()}, "burn": False,
-                      "notes": {k0: d.nota.strip() for _K, (k0, d) in groups.items() if d.nota.strip()},
-                      "notes_mode": "subtitulos", "attach": attach}
+                _pieces, gnotes, gnlens, starts = overlay_pieces(spans)
+                ov = {"pngs": {a: None for a in starts}, "starts": starts, "burn": False,
+                      "notes": gnotes, "note_lens": gnlens, "notes_mode": "subtitulos", "attach": attach}
                 args = ["-nostdin"] + export_args_opts(self.doc, dict(MKV_EDIT_OPTS), tmp, self.fit_mode(), ov)
         except (OSError, ProbeError, ValueError) as e:
             QMessageBox.warning(self, APP_NAME, tr('No pude guardar:\n\n{a0}', a0=e))
@@ -5074,13 +5118,18 @@ class PrefsDialog(QDialog):
             self.c_notefr.setValue(int(pref("note_frames", 1) or 1))
         except (TypeError, ValueError):
             self.c_notefr.setValue(1)
-        vd.addRow(_("Duración de cada nota\ncomo subtítulo"), self.c_notefr)
+        vd.addRow(_("Duración mínima de cada\nnota como subtítulo"), self.c_notefr)
         nhint = QLabel(_("(Nota: en algunos reproductores, como VLC, hace falta que dure más cuadros para que se vea "
                          "al avanzar cuadro a cuadro.)"))
         nhint.setObjectName("hint")
         nhint.setWordWrap(True)
         vd.addRow("", nhint)
         vd.addRow(_("Importar sobre un cuadro\ncon dibujo"), self.c_impconf)
+        self.c_longcuts = combo2((("imagen", _("Siguen pegados a la imagen")),
+                                  ("cuadros", _("Mantienen su cantidad de cuadros"))), pref("long_cuts", "imagen"))
+        self.c_longcuts.setToolTip(_("Si se borran cuadros donde se ve un dibujo largo: pegado a la imagen, el dibujo "
+                                     "dura menos (10 cuadros menos 2 borrados quedan en 8); si no, sigue durando 10."))
+        vd.addRow(_("Los dibujos largos,\nal cortar cuadros"), self.c_longcuts)
         gr = QGroupBox(_("Girar y espejar"))
         vr = QFormLayout(gr)
         self.c_rotsize = combo2((("preguntar", _("Preguntar")), ("seguir", _("Seguir al primer tramo")),
@@ -5288,6 +5337,13 @@ class PrefsDialog(QDialog):
             for w in WINDOWS:
                 w.notes.set_frames(d["note_frames"])
             d["import_conflict"] = self.c_impconf.currentData()
+            d["long_cuts"] = self.c_longcuts.currentData()
+            apply_note_frames()
+            for w in WINDOWS:                   # 3.5: los dibujos largos pueden cambiar de largo
+                w._vis_key = None
+                w._draw_state = None
+                if not w.doc.empty:
+                    w._refresh_draw_ui()
             d["rot_size"] = self.c_rotsize.currentData()
             d["rot_corners"] = self.c_rotcorn.currentData()
             d["shortcuts"] = self.keys.result()
@@ -5579,6 +5635,63 @@ def _start_together(wins: list, t0: float, ref=None):
 # Cada ventana loopea sola, y el salto del loop tarda distinto en cada una (en la PC del usuario 8 a 10 cuadros, ±1 por
 # vuelta): sin corregir, el desfase se suma vuelta tras vuelta. Mientras dure el grupo, cada 200 ms se compara cada
 # ventana con la de referencia y se corrige la que se corrió: un poco de velocidad si es poco, un salto si es mucho.
+def overlay_pieces(spans: list) -> tuple[list, dict, dict, list]:
+    """3.5: para exportar con los dibujos. spans = Doc.drawing_spans(). Devuelve:
+    - pedazos [(desde, hasta, [dibujos])]: tramos de cuadros donde se ven siempre los mismos dibujos (el último arriba);
+    - notas {cuadro donde empieza el dibujo: nota} y su largo {cuadro: cuadros};
+    - el cuadro donde empieza cada dibujo (para los capítulos)."""
+    cuts = sorted({x for sp in spans for a, b in sp[4] for x in (a, b)})
+    pieces = []
+    for a, b in zip(cuts, cuts[1:]):
+        ds = [sp[3] for sp in spans if any(x <= a < y for x, y in sp[4])]
+        if ds:
+            pieces.append((a, b, ds))
+    notes, lens, starts = {}, {}, []
+    for a, b, _key, d, _iv in spans:
+        starts.append(a)
+        if d.nota.strip():
+            if a in notes:                   # dos dibujos que empiezan en el mismo cuadro: una sola nota
+                notes[a] += "\n" + d.nota.strip()
+                lens[a] = max(lens[a], b - a)
+            else:
+                notes[a], lens[a] = d.nota.strip(), b - a
+    return pieces, notes, lens, sorted(set(starts))
+
+
+def saved_items(spans: list, kmap: dict, total: int) -> list:
+    """3.5: los dibujos como van en un .firudibujos o adentro de un .mkv: [(cuadro del video guardado, Dibujo)], uno
+    por pedazo visible, con la duración que se ve. «Todo el clip» sólo si llega al final del video."""
+    groups: dict = {}
+    for _a, _b, _key, d, iv in spans:
+        for x, y in iv:
+            if x not in kmap:
+                continue
+            K0 = kmap[x]
+            K1 = kmap.get(min(y - 1, len(kmap) - 1), K0) + 1
+            nd = d.con_duracion(max(1, K1 - K0), d.hasta_fin_clip and K1 >= total)
+            if K0 in groups:                 # otros cps: dos dibujos en el mismo cuadro guardado, se juntan
+                g = groups[K0].junto_con(nd)
+                groups[K0] = g.con_duracion(max(g.cuadros, nd.cuadros))
+            else:
+                groups[K0] = nd
+    return sorted(groups.items(), key=lambda x: x[0])
+
+
+def moved_drawings(drawings: dict, old_uid: int, sg) -> dict:
+    """3.5: los dibujos que viajan con un tramo cortado y pegado (sg, con su uid nuevo): cada dibujo del uid viejo que
+    se cruza con los cuadros de sg, recortado a esos cuadros (un dibujo largo cortado por la mitad se lleva su parte)."""
+    out = {}
+    f0, c = sg.first_frame(), sg.frame_count()
+    for (u, n), d in drawings.items():
+        if u != old_uid:
+            continue
+        end = f0 + c if d.hasta_fin_clip else min(n + max(1, d.cuadros), f0 + c)
+        a = max(n, f0)
+        if a < end:
+            out[(sg.uid, a)] = d.con_duracion(end - a) if a != n or end - a != d.cuadros else d
+    return out
+
+
 SYNC: dict = {"wins": [], "ref": None, "timer": None}
 SYNC_NUDGE_FROM = 1.5      # cuadros: desde acá se ajusta la velocidad
 SYNC_NUDGE_UNTIL = 0.5     # cuadros: por debajo vuelve a la velocidad elegida
@@ -5626,6 +5739,30 @@ def sync_speed_factor(d: float, nudging: bool) -> float | None:
     return 1.0 - max(-SYNC_MAX_NUDGE, min(SYNC_MAX_NUDGE, 0.03 * d))
 
 
+SYNC_LEAD = 0.1            # s: cuánto más adelante de la referencia apunta el primer salto
+SYNC_LEAD_MIN, SYNC_LEAD_MAX = 0.1, 1.0
+SYNC_NO_JUMP_SECS = 6.0    # s: después de un salto que no ayudó, sólo velocidad (como mucho este tiempo)
+
+
+def sync_learn_lead(lead: float, d_after: float, fps: float) -> float:
+    """3.5: lo que tarda el salto en esta PC. d_after = diferencia (cuadros) medida después del salto: si sigue atrás
+    (d < 0), la próxima vez apunta más adelante; si quedó adelantada, menos. Entre 0,1 s y 1 s."""
+    return max(SYNC_LEAD_MIN, min(SYNC_LEAD_MAX, lead - d_after / (fps or 30.0)))
+
+
+def sync_jump_helped(d_before: float, d_after: float) -> bool:
+    """¿El salto mejoró la diferencia? (al menos un cuadro)"""
+    return abs(d_after) < abs(d_before) - 1.0
+
+
+def sync_action(d: float, jump_from: float, no_jump: bool) -> str:
+    """«salto», «velocidad» o «nada». Con no_jump (el último salto no ayudó) corrige con la velocidad aunque la
+    diferencia sea grande."""
+    if abs(d) >= jump_from and not no_jump:
+        return "salto"
+    return "velocidad"
+
+
 def _sync_base_speed(w) -> float:
     return float(getattr(w, "speed_base", 1.0) or 1.0)
 
@@ -5649,6 +5786,10 @@ def sync_start(wins: list, ref):
         w._sync_hold = time.monotonic() + 0.45       # que todas terminen de arrancar
         w._sync_start_until = time.monotonic() + SYNC_START_SECS
         w._sync_logged = 0.0
+        w._sync_jumped = None                       # 3.5: diferencia antes del último salto (para aprender)
+        w._sync_no_jump = 0.0                       # 3.5: hasta cuándo corrige sólo con la velocidad
+        if not hasattr(w, "_sync_lead"):
+            w._sync_lead = SYNC_LEAD                # se conserva entre grupos: es de esta ventana en esta PC
     if SYNC["timer"] is None:
         SYNC["timer"] = QTimer(interval=200, timeout=_sync_tick)
     SYNC["timer"].start()
@@ -5719,15 +5860,28 @@ def _sync_tick():
             d = sync_diff(w.position(), rng_w, t_ref, rng_ref, fps)
             if d is None:
                 continue
+            lead = float(getattr(w, "_sync_lead", SYNC_LEAD))
+            before = getattr(w, "_sync_jumped", None)
+            if before is not None:                          # 3.5: primera medición después de un salto
+                w._sync_jumped = None
+                w._sync_lead = lead = sync_learn_lead(lead, d, fps)
+                trace("sincro: aprende", w._where(), f"el salto apunta {lead:.2f} s adelante",
+                      f"(quedó a {d:+.1f} cuadros)")
+                if not sync_jump_helped(before, d):
+                    w._sync_no_jump = now + SYNC_NO_JUMP_SECS
+                    trace("sincro: el salto no ayudó, sigue con la velocidad", w._where())
+            if now < getattr(w, "_sync_no_jump", 0.0) and abs(d) < SYNC_NUDGE_FROM:
+                w._sync_no_jump = 0.0
             jump_from = SYNC_JUMP_START if now < getattr(w, "_sync_start_until", 0.0) else SYNC_JUMP_FROM
-            if abs(d) >= jump_from:
+            if sync_action(d, jump_from, now < getattr(w, "_sync_no_jump", 0.0)) == "salto":
                 _sync_release(w)
-                target = min(t_ref + 0.1, max(0.0, w.doc.duration - 1.0 / fps))
+                target = min(t_ref + lead, max(0.0, w.doc.duration - 1.0 / fps))
                 if rng_w and rng_ref:
-                    target = rng_w[0] + ((t_ref - rng_ref[0]) + 0.1) % max(1e-3, rng_w[1] - rng_w[0])
+                    target = rng_w[0] + ((t_ref - rng_ref[0]) + lead) % max(1e-3, rng_w[1] - rng_w[0])
                 w.cmd("seek", target, "absolute+exact")
                 w._sync_hold = now + 1.0
-                trace("sincro: salto", w._where(), f"estaba a {d:+.1f} cuadros")
+                w._sync_jumped = d
+                trace("sincro: salto", w._where(), f"estaba a {d:+.1f} cuadros", f"(apunta {lead:.2f} s adelante)")
                 continue
             f = sync_speed_factor(d, w._sync_nudge is not None)
             if f is None:

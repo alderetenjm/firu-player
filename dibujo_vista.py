@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QColorDialog, QComboBox,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QSlider,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
-from dibujos import TEXT_SIZES, Dibujo
+from dibujos import MAX_CUADROS, TEXT_SIZES, Dibujo
 from idioma import _, tr
 
 COLORS = ("#ff3b30", "#ffcc00", "#34c759", "#00c7ff", "#3478f6", "#ffffff", "#000000")
@@ -98,6 +98,19 @@ def paint_ops(p: QPainter, ops, scale: float):
     p.setCompositionMode(QPainter.CompositionMode_SourceOver)
 
 
+def render_stack(ds: list, w: int, h: int) -> QImage:
+    """3.5: varios dibujos que se ven en el mismo cuadro, uno encima del otro (el último arriba), a una imagen."""
+    if len(ds) == 1:
+        return render_image(ds[0], w, h)
+    out = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    for d in ds:
+        p.drawImage(0, 0, render_image(d, w, h))
+    p.end()
+    return out
+
+
 def render_image(d: Dibujo, w: int, h: int) -> QImage:
     """El dibujo a una imagen transparente de w×h (con su transparencia aplicada), para exportar."""
     layer = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
@@ -132,6 +145,7 @@ class DrawLayer(QWidget):
         self.setAttribute(Qt.WA_NoSystemBackground, True)
         self.setMouseTracking(True)
         self.drawing: Dibujo | None = None        # el del cuadro actual (None: no se muestra nada)
+        self.below: list[Dibujo] = []             # 3.5: otros dibujos largos que se ven en este cuadro (debajo)
         self.preview_opacity: float | None = None
         self.active = False                       # modo dibujo
         self._pts: list[tuple[float, float]] = []
@@ -163,7 +177,30 @@ class DrawLayer(QWidget):
         self.update()
 
     # --- pintar ---
+    def _paint_below(self):
+        """3.5: los dibujos de abajo, cada uno con su transparencia (sólo se dibuja sobre el de arriba)."""
+        r = self.video_rect()
+        p = QPainter(self)
+        p.setClipRect(r)
+        for d in self.below:
+            if not d.ops:
+                continue
+            dpr = self.devicePixelRatioF()
+            img = QImage(QSize(int(self.width() * dpr), int(self.height() * dpr)), QImage.Format_ARGB32_Premultiplied)
+            img.setDevicePixelRatio(dpr)
+            img.fill(Qt.transparent)
+            q = QPainter(img)
+            q.setClipRect(r)
+            q.translate(r.topLeft())
+            paint_ops(q, d.ops, r.width())
+            q.end()
+            p.setOpacity(d.opacidad)
+            p.drawImage(0, 0, img)
+        p.end()
+
     def paintEvent(self, _e):
+        if self.below:
+            self._paint_below()
         ops = list(self.drawing.ops) if self.drawing else []
         tool = self.win.tool
         if self._pts:
@@ -427,7 +464,8 @@ class NotesPanel(QFrame):
     go_to = Signal(int)                  # cuadro global
     note_edited = Signal(object, str)    # (clave del dibujo: uid del tramo y cuadro en el original, nota)
     delete_drawing = Signal()
-    frames_changed = Signal(int)         # 3.4: cuántos cuadros dura cada nota al exportar
+    frames_changed = Signal(int)         # 3.4: cuántos cuadros dura (como mínimo, 3.5) cada nota al exportar
+    duration_changed = Signal(object, int, bool)   # 3.5: (clave del dibujo, cuadros en el original, todo el clip)
     WIDTH = 280
 
     def __init__(self, parent=None):
@@ -459,11 +497,42 @@ class NotesPanel(QFrame):
         self._timer = QTimer(self, interval=600, singleShot=True, timeout=self._emit_note)
         self.edit.textChanged.connect(self._typed)
         lay.addWidget(self.edit)
+        # 3.5: cuánto dura el dibujo de este cuadro (y su nota): una fila chica, sin otra lista
+        drow = QHBoxLayout()
+        drow.setSpacing(4)
+        self.dur_lab = QLabel(_("Dura"))
+        self.dur_lab.setObjectName("palHint")
+        self.dur_frames = QSpinBox()
+        self.dur_frames.setObjectName("drawFrames")
+        self.dur_frames.setRange(1, MAX_CUADROS)
+        self.dur_frames.setSuffix(" " + _("cuadros"))
+        self.dur_frames.setFocusPolicy(Qt.ClickFocus)
+        self.dur_frames.setKeyboardTracking(False)       # escribir «12» no pasa por «1»
+        self.dur_frames.setToolTip(_("Cuántos cuadros se ve este dibujo (con su nota), desde su primer cuadro."))
+        self.dur_clip = QCheckBox(_("Todo el clip"))
+        self.dur_clip.setObjectName("drawClip")
+        self.dur_clip.setFocusPolicy(Qt.ClickFocus)
+        self.dur_clip.setToolTip(_("El dibujo dura hasta el final de su clip, aunque después se lo alargue o se lo "
+                                   "acorte."))
+        self.dur_orig = QLabel("")
+        self.dur_orig.setObjectName("palHint")
+        self.dur_frames.valueChanged.connect(self._dur_edited)
+        self.dur_clip.toggled.connect(self._dur_edited)
+        drow.addWidget(self.dur_lab)
+        drow.addWidget(self.dur_frames)
+        drow.addWidget(self.dur_clip)
+        drow.addStretch()
+        lay.addLayout(drow)
+        lay.addWidget(self.dur_orig)
+        self.dur_orig.hide()
+        self._dur_loading = False
+        self._dur_hidden = 0                 # cuadros borrados del dibujo (pegado a la imagen): se suman al guardar
         dur = QHBoxLayout()                  # 3.4: la duración de la nota, a mano (antes sólo en Preferencias)
         dur.setSpacing(4)
-        tip = _("Cuántos cuadros dura cada nota como subtítulo en el video exportado y en el .srt. (Nota: en algunos "
-                "reproductores, como VLC, hace falta que dure más cuadros para que se vea al avanzar cuadro a cuadro.)")
-        lab = QLabel(_("Al exportar, cada nota dura"))
+        tip = _("Cuántos cuadros dura, como mínimo, cada nota como subtítulo en el video exportado y en el .srt (si el "
+                "dibujo dura más, la nota dura lo mismo que el dibujo). (Nota: en algunos reproductores, como VLC, hace "
+                "falta que dure más cuadros para que se vea al avanzar cuadro a cuadro.)")
+        lab = QLabel(_("Al exportar, cada nota dura al menos"))
         lab.setObjectName("palHint")
         lab.setToolTip(tip)
         self._loading_frames = False
@@ -508,6 +577,13 @@ class NotesPanel(QFrame):
             return True
         return False
 
+    def _dur_edited(self, *_a):
+        if self._dur_loading or self._key is None:
+            return
+        fin = self.dur_clip.isChecked()
+        self.dur_frames.setEnabled(not fin)
+        self.duration_changed.emit(self._key, int(self.dur_frames.value()) + self._dur_hidden, fin)
+
     def _typed(self):
         if not self._loading:            # sólo lo que escribe el usuario (no cuando el panel carga otra nota)
             self._timer.start()
@@ -521,18 +597,26 @@ class NotesPanel(QFrame):
             self._timer.stop()
             self._emit_note()
 
-    def refresh(self, items: list[tuple[int, object]], current_frame: int | None, current: Dibujo | None,
-                fmt_frame, current_key=None):
-        """items: [(cuadro global, Dibujo)]. fmt_frame(k) -> texto del cuadro. current_key: la clave del dibujo del
-        cuadro actual (la nota que se está escribiendo va a ESE dibujo aunque después cambie la película)."""
+    def refresh(self, items: list[tuple], current_frame: int | None, current: Dibujo | None,
+                fmt_frame, current_key=None, info: dict | None = None):
+        """items: [(cuadro global donde empieza, Dibujo, cuadro donde termina (sin incluir))]. fmt_frame(k) -> texto
+        del cuadro. current_key: la clave del dibujo del cuadro actual (la nota que se está escribiendo va a ESE
+        dibujo aunque después cambie la película). info (3.5): {"seen": cuadros que se ven, "clip": todo el clip,
+        "short": se ve menos que su duración porque se borraron cuadros}."""
         self._loading = True
-        sig = tuple((k, d.nota) for k, d in items)
+        items = [(it[0], it[1], it[2] if len(it) > 2 else it[0] + 1) for it in items]
+        sig = tuple((k, d.nota, e) for k, d, e in items)
         if sig != self._sig:                 # rearmar la lista sólo si cambió algo
             self._sig = sig
             self.list.clear()
-            for k, d in items:
+            for k, d, e in items:
                 note = d.nota.strip().replace("\n", " ")
-                text = fmt_frame(k) + ("  ·  " + note if note else "  ·  " + _("(sin nota)"))
+                where = fmt_frame(k)
+                if e - k > 1:                    # 3.5: un dibujo largo dice de qué cuadro a qué cuadro
+                    where = f"{where}–{fmt_frame(e - 1)}"
+                    if where.replace("–", "").isdigit():
+                        where = _("cuadros") + " " + where
+                text = where + ("  ·  " + note if note else "  ·  " + _("(sin nota)"))
                 it = QListWidgetItem(text)
                 it.setData(Qt.UserRole, k)
                 self.list.addItem(it)
@@ -559,4 +643,30 @@ class NotesPanel(QFrame):
         elif self.edit.toPlainText() != text and not self._timer.isActive():
             self.edit.setPlainText(text)     # cambió de afuera (deshacer, importar)
         self.b_del.setEnabled(current is not None)
+        self._show_duration(current, info or {})
         self._loading = False
+
+    def _show_duration(self, current: Dibujo | None, info: dict):
+        """3.5: la fila «Dura [N] cuadros ☐ Todo el clip» del dibujo actual."""
+        self._dur_loading = True
+        on = current is not None
+        for w in (self.dur_lab, self.dur_frames, self.dur_clip):
+            w.setEnabled(on)
+        if on:
+            seen = int(info.get("seen", current.cuadros))
+            clip = bool(current.hasta_fin_clip)
+            short = bool(info.get("short")) and not clip
+            shown = seen if (clip or short) else current.cuadros
+            self._dur_hidden = (current.cuadros - seen) if short else 0
+            if self.dur_frames.value() != max(1, shown) and not self.dur_frames.hasFocus():
+                self.dur_frames.setValue(max(1, shown))
+            self.dur_clip.setChecked(clip)
+            self.dur_frames.setEnabled(not clip)
+            self.dur_orig.setText(tr("({n} en el original)", n=current.cuadros) if short else "")
+            self.dur_orig.setVisible(short)
+        else:
+            self._dur_hidden = 0
+            self.dur_frames.setValue(1)
+            self.dur_clip.setChecked(False)
+            self.dur_orig.hide()
+        self._dur_loading = False

@@ -713,3 +713,30 @@ EN.update({
         "Opens or closes the drawing palette, to the left of the video (same as the arrow on the left edge). In video "
         "mode, it enters drawing mode with the palette open.",
 })
+
+# --- 3.5 beta: duración de los dibujos ---
+EN.update({
+    "Al exportar, cada nota dura al menos": "When exporting, each note lasts at least",
+    "Cada dibujo se ve en su lugar, todos los cuadros que dura.": "Each drawing shows in its place, for all its frames.",
+    "Cuántos cuadros se ve este dibujo (con su nota), desde su primer cuadro.":
+        "How many frames this drawing (and its note) shows, from its first frame.",
+    "Dura": "Lasts",
+    "Todo el clip": "Whole clip",
+    "El dibujo dura hasta el final de su clip, aunque después se lo alargue o se lo acorte.":
+        "The drawing lasts until the end of its clip, even if the clip is later made longer or shorter.",
+    "({n} en el original)": "({n} in the original)",
+    "Duración mínima de cada\nnota como subtítulo": "Minimum length of each\nnote as a subtitle",
+    "Los dibujos largos,\nal cortar cuadros": "Long drawings,\nwhen cutting frames",
+    "Siguen pegados a la imagen": "Stay attached to the picture",
+    "Mantienen su cantidad de cuadros": "Keep their number of frames",
+    "Si se borran cuadros donde se ve un dibujo largo: pegado a la imagen, el dibujo dura menos (10 cuadros menos 2 "
+    "borrados quedan en 8); si no, sigue durando 10.":
+        "If frames are deleted where a long drawing shows: attached to the picture, the drawing gets shorter (10 frames "
+        "minus 2 deleted leaves 8); otherwise it still lasts 10.",
+    "Cuántos cuadros dura, como mínimo, cada nota como subtítulo en el video exportado y en el .srt (si el dibujo dura "
+    "más, la nota dura lo mismo que el dibujo). (Nota: en algunos reproductores, como VLC, hace falta que dure más "
+    "cuadros para que se vea al avanzar cuadro a cuadro.)":
+        "The minimum number of frames each note lasts as a subtitle in the exported video and in the .srt (if the "
+        "drawing lasts longer, the note lasts as long as the drawing). (Note: some players, like VLC, need it to last "
+        "more frames to show it when stepping frame by frame.)",
+})
