@@ -14,7 +14,7 @@ diseño, aprobadas por Juan Manuel el 11/12. Requisitos: `docs/requisitos/REQUIS
   después queda encima. Nunca se crea un dibujo nuevo por un cruce (REQ-F1-03).
 - **Cortes**: el dibujo sigue pegado a la imagen (10 cuadros menos 2 borrados quedan en 8, y el panel dice
   «(10 en el original)»). Preferencias → Edición → «Los dibujos largos, al cortar cuadros» permite que mantengan su
-  cantidad de cuadros (REQ-F1-04). Al cortar y pegar, cada dibujo viaja con su pedazo (REQ-F1-05).
+  cantidad de cuadros (REQ-F1-04). Al copiar o cortar y pegar, cada dibujo viaja con su pedazo, como copia independiente (antes copiar no llevaba los dibujos) (REQ-F1-05).
 - **Línea de tiempo**: una raya del largo de cada dibujo largo. En la lista de notas, «cuadros 12–41 · nota»
   (REQ-F1-06).
 - **Exportar**: cada dibujo se ve todos sus cuadros, y su subtítulo dura lo mismo (el número del panel pasa a ser un

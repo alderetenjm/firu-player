@@ -10,7 +10,7 @@ proyecto.
 | REQ-F1-02 | nuevo | alta | **Todo el clip.** La casilla hace que el dibujo dure hasta el final de su tramo (el archivo o clip donde se dibujó), aunque después el tramo se alargue o se acorte. | Respuesta 2 | aprobado |
 | REQ-F1-03 | nuevo | alta | **Cruces.** Dibujar o escribir la nota en un cuadro cubierto por un dibujo largo suma al mismo dibujo. Si dos dibujos se pisan, se ven los dos y el que empieza después queda encima (y es el que se edita). Nunca se crea un dibujo nuevo por un cruce. | Respuesta 3A; Juan Manuel 11/12 | aprobado |
 | REQ-F1-04 | nuevo | alta | **Cortes.** De fábrica, el dibujo queda pegado a la imagen: si se borran cuadros de su tramo, dura menos (10 cuadros menos 2 borrados quedan en 8) y el panel lo dice («dura 8 (10 en el original)»). Si se borra su primer cuadro, arranca en el primero que quede. Preferencias → Edición permite elegir que mantenga su cantidad de cuadros. | Juan Manuel 11/12 | aprobado |
-| REQ-F1-05 | nuevo | media | **Mover.** Al cortar y pegar cuadros, el dibujo viaja con ellos, recortado a esos cuadros. | Propuesta 3.5 | aprobado (copiar sin cortar: a confirmar por Juan Manuel) |
+| REQ-F1-05 | cambio | media | **Copiar, cortar y pegar.** Al copiar o cortar cuadros y pegarlos, el dibujo viaja con ellos, recortado a esos cuadros. Lo pegado es una copia independiente (cambia REQ-B4-13: antes copiar no llevaba los dibujos). | Propuesta 3.5; Juan Manuel 11/12 («también al copiar») | aprobado |
 | REQ-F1-06 | nuevo | media | **Línea de tiempo.** La marca de cada dibujo es una raya de su largo. Ctrl+← y Ctrl+→ saltan al inicio del dibujo anterior o siguiente. En la lista de notas, un dibujo largo dice «cuadros 12–41 · nota». | Propuesta 3.5 | aprobado |
 | REQ-F1-07 | nuevo | alta | **Exportar.** Cada dibujo se ve en el video exportado durante todos sus cuadros. Su nota, como subtítulo, dura lo más largo entre el dibujo y el mínimo general, sin pisar la nota siguiente. El mínimo general se muestra como «Al exportar, cada nota dura al menos [N] cuadros». | Juan Manuel 09/12; propuesta 3.5 | aprobado |
 | REQ-F1-08 | nuevo | alta | **Archivos.** El `.firudibujos` pasa al formato 2 con la duración; el formato 1 se sigue leyendo (1 cuadro). La duración también se guarda en el `.mkv`, el `.firuedit` y la recuperación. | Propuesta 3.5 | aprobado |
@@ -26,7 +26,6 @@ proyecto.
 - [SUPUESTO] Al exportar sólo los dibujos o guardar como `.mkv`, cada dibujo se guarda con la duración que se ve en la
   película. Si quedó partido (se pegó otra cosa en el medio), cada pedazo va como un dibujo aparte, porque en el
   archivo guardado ya no hay tramos.
-- [SUPUESTO] Copiar y pegar sin cortar sigue dejando una copia sin dibujos (REQ-B4-13), hasta que Juan Manuel decida.
 
 ## Fuera de alcance
 - Papel cebolla, aviso de versión nueva, firma del `.exe`.

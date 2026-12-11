@@ -226,8 +226,10 @@ def ca15():
         QTimer.singleShot(700, paste)
     def paste():
         w.paste()
-        check("CA-15 en modo video se pega sólo el video (la copia sin dibujo)",
-              len(w.doc.visible_drawings()) == 1, str(len(w.doc.visible_drawings())))
+        # 3.5 (Juan Manuel, 11/12): copiar y pegar en modo video lleva también el dibujo (copia independiente)
+        vis = w.doc.visible_drawings()
+        check("CA-15 en modo video se pega el video con una copia independiente del dibujo (3.5)",
+              len(vis) == 2 and vis[0][1] != vis[1][1] and vis[0][2] == vis[1][2], str(len(vis)))
         k = w.doc.visible_drawings()[0][0]
         w.set_draw_mode(True)
         # (después de pegar, mpv recarga la película: se espera a que termine antes de moverse)
@@ -243,7 +245,7 @@ def ca15():
         b = w.doc.drawings.get(w.doc.key_at_frame(k + 5))
         check("CA-15 en modo dibujo Ctrl+C/V copia el dibujo, y las copias son independientes",
               b is not None and len(b.ops) == 2 and len(a.ops) == 1)
-        w.undo(); w.undo(); w.undo()           # sacar la flecha, el dibujo pegado y el pegado de video
+        w.undo(); w.undo(); w.undo(); w.undo()  # la flecha, el dibujo pegado, el pegado de video y sus dibujos
         w.set_draw_mode(False)
         QTimer.singleShot(1200, done)
     QTimer.singleShot(700, go)

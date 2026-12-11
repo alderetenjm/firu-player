@@ -120,7 +120,7 @@ THUMBS: "ThumbnailWorker | None" = None
 THUMB_SLOTS = 120
 CLIPBOARD: list[Segment] = []
 DRAW_CLIPBOARD: list = []          # [Dibujo] copiado en modo dibujo
-CUT_DRAWINGS: dict = {}            # al CORTAR video: dibujos de lo cortado (uid, cuadro) -> Dibujo, para mover
+CUT_DRAWINGS: dict = {}            # al copiar o cortar video: dibujos de lo copiado (uid, cuadro) -> Dibujo (3.5)
 
 
 def icon_path() -> Path:
@@ -3083,6 +3083,9 @@ class PlayerWindow(QMainWindow):
             return
         a, b = self.sel if self.sel else (0.0, self.doc.duration)
         CLIPBOARD = self.doc.slice(a, b)
+        # 3.5 (Juan Manuel, 11/12): copiar también lleva los dibujos, recortados a lo copiado; la copia es independiente
+        uids = {sg.uid for sg in CLIPBOARD}
+        CUT_DRAWINGS = {k: d for k, d in self.doc.drawings.items() if k[0] in uids}
 
     def cut(self):
         global CUT_DRAWINGS
@@ -3093,10 +3096,7 @@ class PlayerWindow(QMainWindow):
         if not self.sel:
             QMessageBox.information(self, APP_NAME, _("Marcá primero un tramo con I (entrada) y O (salida)."))
             return
-        self.copy()
-        # cortar y pegar es MOVER: los dibujos de lo cortado viajan (copiar no los lleva)
-        uids = {sg.uid for sg in CLIPBOARD}
-        CUT_DRAWINGS = {k: d for k, d in self.doc.drawings.items() if k[0] in uids}
+        self.copy()                            # (lleva los dibujos de lo cortado: cortar y pegar es mover)
         self.delete()
 
     def delete(self):
@@ -3143,13 +3143,12 @@ class PlayerWindow(QMainWindow):
         import dataclasses
         from edicion import new_uid
         global CUT_DRAWINGS
-        # lo pegado es una copia independiente: tramos nuevos, sin los dibujos del original (REQ-B4-13). Si viene
-        # de cortar (mover), la primera vez se lleva sus dibujos.
+        # lo pegado es una copia independiente: tramos nuevos (uid nuevo). 3.5: con copias de los dibujos de lo copiado
+        # o cortado, recortados a esos cuadros (antes, REQ-B4-13, copiar no los llevaba). Cada pegada los lleva.
         fresh = [dataclasses.replace(sg, uid=new_uid()) for sg in CLIPBOARD]
         moved = {}
         for old, sg in zip(CLIPBOARD, fresh):
             moved.update(moved_drawings(CUT_DRAWINGS, old.uid, sg))
-        CUT_DRAWINGS = {}
         if moved:
             self.doc.change_drawings({**self.doc.drawings, **moved})
             self._after_drawing_change()

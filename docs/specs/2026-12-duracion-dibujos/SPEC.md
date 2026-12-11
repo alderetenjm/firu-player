@@ -39,10 +39,11 @@ usuario al diseño).
 - **Preferencias → Edición**: «Los dibujos largos, al cortar cuadros: Siguen pegados a la imagen / Mantienen su
   cantidad de cuadros» (`long_cuts`, de fábrica `imagen`). Se aplica a `Doc.long_mode` al guardar.
 
-## Mover (cortar y pegar)
-- Al pegar lo cortado, por cada tramo pegado y cada dibujo de su uid viejo que se cruce con sus cuadros del original,
+## Copiar, cortar y pegar
+- Copiar o cortar guarda los dibujos de los tramos copiados. Al pegar (cada vez), por cada tramo pegado y cada dibujo de su uid viejo que se cruce con sus cuadros del original,
   se crea en el uid nuevo un dibujo desde `max(n, primer cuadro)` con la duración recortada a ese tramo (con
-  `hasta_fin_clip` se conserva la marca). Copiar sin cortar no lleva dibujos (REQ-B4-13).
+  `hasta_fin_clip` se conserva la marca). Copiar sin cortar también los lleva (Juan Manuel 11/12; cambia REQ-B4-13):
+  lo pegado es una copia independiente, con su propio uid.
 
 ## Exportar y guardar
 - `_build_overlay`: los cuadros globales se parten en tramos donde el conjunto de dibujos visibles no cambia; cada
@@ -84,7 +85,8 @@ usuario al diseño).
   siguiente; el panel dice «(10 en el original)». `"cuadros"`: se ve 10. La preferencia existe en Edición.
   · `prueba_35_modelo`, `prueba_35`.
 - CA-5 (F1-05): cortar 5 cuadros del medio de un dibujo de 20 y pegarlos al principio: lo pegado tiene un dibujo de 5
-  cuadros. · `prueba_35`.
+  cuadros; copiar (sin cortar) 2 cuadros de un dibujo y pegarlos da un dibujo nuevo de 2 cuadros, independiente.
+  · `prueba_35`, `prueba_dibujos` (CA-15 ajustada).
 - CA-6 (F1-06): la línea de tiempo tiene una raya por dibujo largo; la lista dice «cuadros a–b · nota»; Ctrl+→ va al
   inicio del dibujo siguiente. · `prueba_35`.
 - CA-7 (F1-07): el video exportado con un dibujo de 10 cuadros lo tiene en los 10 (píxel rojo) y no en el 11; el .srt

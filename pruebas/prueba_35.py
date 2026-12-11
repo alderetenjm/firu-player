@@ -51,13 +51,15 @@ def seek_frame(w, k):
     w.player.seek(w.doc.time_of_global_frame(k), "absolute+exact")
 
 def at_frame(w, k):
-    for _i in range(40):                 # recién recargada la película, mpv todavía no acepta saltos
+    for _i in range(60):                 # recién recargada la película, mpv puede no aceptar (o perder) el salto
         try:
             seek_frame(w, k)
-            break
         except SystemError:
             yield 150
-    yield from wait(lambda: w.doc.global_frame(w.position()) == k, 5000)
+            continue
+        yield from wait(lambda: w.doc.global_frame(w.position()) == k, 1500)
+        if w.doc.global_frame(w.position()) == k:
+            break
     yield 250
     w._draw_state = None
     w._refresh_draw_ui()
@@ -164,6 +166,22 @@ def script():
     spans = w.doc.drawing_spans()
     check("CA-5 lo pegado al principio trae su pedazo del dibujo (5 cuadros, del 0 al 4)",
           spans and spans[0][0] == 0 and spans[0][1] == 5, str([(a, b) for a, b, *_r in spans]))
+    # --- CA-5b (Juan Manuel, 11/12): copiar sin cortar también lleva el pedazo del dibujo, como copia independiente
+    yield from at_frame(w, 1)
+    w.mark_in(); yield from at_frame(w, 2); w.mark_out()
+    w.copy()
+    n_before = len(w.doc.drawings)
+    k0 = spans[0][2]
+    yield from at_frame(w, 40)
+    w.paste()
+    yield from wait(lambda: w.doc.total_frames() == 72)
+    yield 300
+    new = [sp for sp in w.doc.drawing_spans() if sp[2] not in (k0, key)]
+    ok = len(w.doc.drawings) == n_before + 1 and new and new[0][1] - new[0][0] == 2 and new[0][0] == 40
+    if ok:
+        w._set_drawing(new[0][2], new[0][3].con_trazo(BLUE))
+    check("CA-5 copiar y pegar lleva el pedazo del dibujo (2 cuadros) y la copia es independiente",
+          ok and len(w.doc.drawings[k0].ops) == len(new[0][3].ops), str([(a, b) for a, b, *_r in w.doc.drawing_spans()]))
     # --- CA-7: exportar con el dibujo durante sus cuadros (la película entera de nuevo)
     w.doc.modified = False; w.doc.drawings_dirty = False
     w.load_path(SRC)
