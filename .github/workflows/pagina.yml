@@ -4,16 +4,14 @@ name: Página
 # El botón «Descargar para Windows» apunta al .exe de la última Release, beta incluida (las beta son prerelease y
 # /releases/latest no las ve). La dirección se completa acá con web/completar.py, y la página la vuelve a buscar
 # al abrirse, así que no hace falta tocar el HTML en cada versión.
-# Corre cuando cambia web/ en main, cuando termina el workflow «Release» (una Release creada desde Actions no
-# dispara el evento «release») y a mano desde Actions → Página → Run workflow.
+# Corre cuando cambia web/ en main, cuando el workflow «Release» publica una versión (la lanza él con
+# workflow_dispatch: una Release creada desde Actions no dispara el evento «release», y workflow_run fallaba
+# al publicar porque deploy-pages no encontraba el artefacto) y a mano desde Actions → Página → Run workflow.
 # Requisito, una sola vez: Settings → Pages → Build and deployment → Source: «GitHub Actions».
 on:
   push:
     branches: [main]
     paths: ["web/**", ".github/workflows/pagina.yml"]
-  workflow_run:
-    workflows: ["Release"]
-    types: [completed]
   workflow_dispatch:
 
 permissions:

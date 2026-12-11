@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: write     # para lanzar el workflow «Página» después de publicar
 
 concurrency:
   group: release
@@ -54,3 +55,6 @@ jobs:
           zip -j "$ZIP" "$EXE"
           gh release create "$TAG" "$EXE" "$ZIP" --target "$GITHUB_SHA" --title "FiruPlayer $VERSION" \
             --notes-file "docs/releases/$TAG.md" --prerelease
+      - name: Actualizar la página de descarga
+        if: steps.ver.outputs.publicar == 'si'
+        run: gh workflow run pagina.yml --ref main
