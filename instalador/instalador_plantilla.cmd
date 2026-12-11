@@ -118,7 +118,21 @@ function Vulkan-Urls {
         } else { Log "Versión de Vulkan rara: $v" }
     } catch { Log "No pude preguntar la versión de Vulkan: $($_.Exception.Message)" }
     $urls += "$base/latest/windows/vulkan-runtime-components.zip"
-    return $urls
+    try {
+        # si la última no trae el zip, las anteriores (así lo resolvía ya la prueba de Windows en GitHub)
+        $req = [Net.HttpWebRequest]::Create('https://vulkan.lunarg.com/sdk/versions/windows.json')
+        $req.UserAgent = 'FiruPlayer-instalador'
+        $req.Timeout = 15000
+        $resp = $req.GetResponse()
+        try { $j = (New-Object IO.StreamReader($resp.GetResponseStream())).ReadToEnd() } finally { $resp.Close() }
+        $vers = @([regex]::Matches($j, '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?') | ForEach-Object { $_.Value } |
+                  Select-Object -Unique -First 6)
+        foreach ($w in $vers) {
+            $urls += "$base/$w/windows/vulkan-runtime-components.zip"
+            $urls += "$base/$w/windows/VulkanRT-X64-$w-Components.zip"
+        }
+    } catch { Log "No pude pedir la lista de versiones de Vulkan: $($_.Exception.Message)" }
+    return @($urls | Select-Object -Unique)
 }
 
 function Vulkan-Dll([string]$dir) {

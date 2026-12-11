@@ -16,7 +16,13 @@ function Vulkan-Urls {
         }
     } catch { Write-Host "  No pude preguntar la versión de Vulkan: $($_.Exception.Message)" }
     $urls += "$base/latest/windows/vulkan-runtime-components.zip"
-    return $urls
+    try {
+        foreach ($w in @(Invoke-RestMethod "https://vulkan.lunarg.com/sdk/versions/windows.json" -TimeoutSec 15 | Select-Object -First 6)) {
+            $urls += "$base/$w/windows/vulkan-runtime-components.zip"
+            $urls += "$base/$w/windows/VulkanRT-X64-$w-Components.zip"
+        }
+    } catch { Write-Host "  No pude pedir la lista de versiones de Vulkan: $($_.Exception.Message)" }
+    return @($urls | Select-Object -Unique)
 }
 
 function Vulkan-Dll([string]$dir) {
