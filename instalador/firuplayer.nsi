@@ -6,7 +6,7 @@
 ; Armar (en Linux o Windows con NSIS):  sh instalador/armar_exe.sh
 Unicode true
 !ifndef VERSION
-  !define VERSION "3.4 beta"
+  !define VERSION "3.5 beta"
 !endif
 !ifndef VNUM
   !define VNUM "2.0.0.0"

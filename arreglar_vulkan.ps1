@@ -4,16 +4,45 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 New-Item -ItemType Directory -Force bin | Out-Null
 
+function Vulkan-Urls {
+    # 3.5: el link «latest» de LunarG dejó de andar: se pregunta la última versión y se prueban sus nombres
+    $base = "https://sdk.lunarg.com/sdk/download"
+    $urls = @()
+    try {
+        $v = (Invoke-WebRequest "https://vulkan.lunarg.com/sdk/latest/windows.txt" -UseBasicParsing -TimeoutSec 15).Content.Trim()
+        if ($v -match '^[0-9]+(\.[0-9]+){2,3}$') {
+            $urls += "$base/$v/windows/VulkanRT-X64-$v-Components.zip"
+            $urls += "$base/$v/windows/vulkan-runtime-components.zip"
+        }
+    } catch { Write-Host "  No pude preguntar la versión de Vulkan: $($_.Exception.Message)" }
+    $urls += "$base/latest/windows/vulkan-runtime-components.zip"
+    try {
+        $j = (Invoke-WebRequest "https://vulkan.lunarg.com/sdk/versions/windows.json" -UseBasicParsing -TimeoutSec 15).Content
+        $vers = @([regex]::Matches($j, '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?') | ForEach-Object { $_.Value } | Select-Object -Unique -First 6)
+        foreach ($w in $vers) {
+            $urls += "$base/$w/windows/vulkan-runtime-components.zip"
+            $urls += "$base/$w/windows/VulkanRT-X64-$w-Components.zip"
+        }
+    } catch { Write-Host "  No pude pedir la lista de versiones de Vulkan: $($_.Exception.Message)" }
+    return @($urls | Select-Object -Unique)
+}
+
+function Vulkan-Dll([string]$dir) {
+    $root = (Get-Item $dir).FullName
+    $all = @(Get-ChildItem $dir -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue)
+    $d = $all | Where-Object { $_.FullName.Substring($root.Length) -match 'x64|amd64' } | Select-Object -First 1
+    if (-not $d) { $d = $all | Where-Object { $_.FullName.Substring($root.Length) -notmatch 'x86|32|arm' } | Select-Object -First 1 }
+    return $d
+}
+
 function Get-VulkanDll {
     if (Test-Path bin\vulkan-1.dll) { return $true }
-    $urls = @("https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip",
-              "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip?u=")
-    foreach ($u in $urls) {
+    foreach ($u in (Vulkan-Urls)) {
         try {
             Write-Host "Bajando el runtime de Vulkan..."
             Invoke-WebRequest $u -OutFile bin\vkrt.zip -UseBasicParsing
             Expand-Archive bin\vkrt.zip -DestinationPath bin\vkrt -Force
-            $dll = Get-ChildItem bin\vkrt -Recurse -Filter vulkan-1.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+            $dll = Vulkan-Dll bin\vkrt
             if ($dll) { Copy-Item $dll.FullName bin\vulkan-1.dll }
         } catch { Write-Host "  No funcionó: $($_.Exception.Message)" }
         finally {

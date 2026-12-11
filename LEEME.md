@@ -1,4 +1,4 @@
-# FiruPlayer 3.4 beta
+# FiruPlayer 3.5 beta
 
 Reproductor y editor liviano estilo QuickTime. Se hizo junto a un usuario real y ahora lo puede usar cualquiera: la primera vez abre un
 asistente con configuración rápida y un recorrido. (Antes se llamaba GabyPlayer: el instalador
@@ -14,9 +14,19 @@ Usa el mismo modo que Windows (claro u oscuro) y cambia solo si lo cambiás en C
    Esta vez baja también `ffprobe.exe` (lo necesita para leer los videos) y pone el ícono.
 4. El programa queda en `dist\FiruPlayer\FiruPlayer.exe`.
 
-(Lo normal es instalarlo con **`Instalar FiruPlayer 3.4 beta.exe`** (o el `.cmd`), que no necesita nada de esto: instala,
+(Lo normal es instalarlo con **`Instalar.FiruPlayer.3.5.beta.exe`** (o el `.cmd`), que no necesita nada de esto: instala,
 o si ya está instalado lo actualiza en la misma carpeta. Para armar el `.exe`: `sh instalador/armar_exe.sh`, que
 necesita python3 y NSIS.)
+
+## Novedades de la 3.5 beta
+
+- **Dibujos que duran varios cuadros**: en el panel de notas, «Dura [N] cuadros ☐ Todo el clip». Dibujar sobre un
+  dibujo largo suma a ese dibujo; si se pisan dos, se ven los dos.
+- Al cortar cuadros, el dibujo sigue pegado a la imagen (o mantiene su largo: Preferencias → Edición).
+- En la línea de tiempo cada dibujo largo es una raya de su largo; al exportar se ve todos sus cuadros y su nota dura
+  lo mismo.
+- Ctrl+Enter: el salto de corrección aprende cuánto tarda en cada PC.
+- El instalador vuelve a encontrar Vulkan.
 
 ## Novedades de la 3.4 beta
 

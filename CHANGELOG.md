@@ -1,5 +1,36 @@
 # Changelog
 
+## [3.5 beta] - 2026-12-11
+
+Pedido del usuario sobre la 3.4 beta (09/12: un dibujo que dure más de un cuadro) y sus respuestas a la propuesta de
+diseño, aprobadas por Juan Manuel el 11/12. Requisitos: `docs/requisitos/REQUISITOS-3.5.md`; spec:
+`docs/specs/2026-12-duracion-dibujos/SPEC.md`.
+
+### Nuevo
+- **Dibujos que duran varios cuadros**: en el panel de notas, debajo de la nota, «Dura [N] cuadros ☐ Todo el clip»
+  para el dibujo del cuadro actual. «Todo el clip» lo hace durar hasta el final de su clip, aunque después cambie de
+  largo. La nota dura lo mismo que su dibujo (REQ-F1-01, F1-02).
+- **Dibujar sobre un dibujo largo suma a ese mismo dibujo**. Si dos dibujos se pisan, se ven los dos y el que empieza
+  después queda encima. Nunca se crea un dibujo nuevo por un cruce (REQ-F1-03).
+- **Cortes**: el dibujo sigue pegado a la imagen (10 cuadros menos 2 borrados quedan en 8, y el panel dice
+  «(10 en el original)»). Preferencias → Edición → «Los dibujos largos, al cortar cuadros» permite que mantengan su
+  cantidad de cuadros (REQ-F1-04). Al copiar o cortar y pegar, cada dibujo viaja con su pedazo, como copia independiente (antes copiar no llevaba los dibujos) (REQ-F1-05).
+- **Línea de tiempo**: una raya del largo de cada dibujo largo. En la lista de notas, «cuadros 12–41 · nota»
+  (REQ-F1-06).
+- **Exportar**: cada dibujo se ve todos sus cuadros, y su subtítulo dura lo mismo (el número del panel pasa a ser un
+  mínimo: «cada nota dura al menos [N] cuadros») (REQ-F1-07).
+- **Archivos**: `.firudibujos` formato 2 (el 1 se sigue leyendo), `.firuedit` versión 5 (sólo si hay dibujos largos),
+  `.mkv` y recuperación guardan la duración (REQ-F1-08).
+
+### Arreglado
+- **Ctrl+Enter que saltaba una y otra vez sin alcanzar**: el salto de corrección aprende cuánto tarda en cada PC y, si
+  un salto no ayudó, la próxima corrección es con la velocidad (REQ-F1-09).
+- **Vulkan en el instalador**: el link «latest» de LunarG estaba roto; ahora se pregunta la última versión y se prueban
+  sus nombres y las versiones anteriores. Actions (Windows) prueba esas direcciones (REQ-F1-10).
+
+### Cambiado
+- Versión 3.5 beta; instalador `Instalar.FiruPlayer.3.5.beta.exe` (REQ-F1-11).
+
 ## [3.4 beta] recompilada - 2026-12-10
 
 Misma 3.4 beta, recompilada al pasar el proyecto a GitHub.
@@ -7,6 +38,7 @@ Misma 3.4 beta, recompilada al pasar el proyecto a GitHub.
   «Agregar o quitar programas». Lo interno no cambia (carpeta de instalación, preferencias, registros, `FiruPlayer.exe`).
   Al actualizar se borran los accesos viejos «Firu Player.lnk», así que no quedan dos.
 - Licencia GPL-3.0. El instalador lleva `LICENSE` y `THIRD-PARTY-LICENSES.md`.
+- El instalador se llama `Instalar.FiruPlayer.3.4.beta.exe`, sin espacios, igual que como lo muestra GitHub en la Release.
 
 ## [3.4 beta] - 2026-12-06
 

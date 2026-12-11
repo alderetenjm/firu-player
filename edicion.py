@@ -715,14 +715,57 @@ class Doc:
             g += c
         return None
 
-    def visible_drawings(self) -> list[tuple[int, tuple, object]]:
-        """(cuadro global, clave, dibujo) de los dibujos que están en la película, ordenados."""
+    # 3.5: dibujos que duran varios cuadros. «imagen»: pegados a la imagen (lo borrado no se ve); «cuadros»: mantienen
+    # su cantidad de cuadros en la película, contados desde el primero que quede (preferencia long_cuts).
+    long_mode = "imagen"
+
+    def drawing_intervals(self, key, d) -> list[tuple[int, int]]:
+        """Cuadros globales [a, b) donde se ve el dibujo `d` guardado en `key` (uid del tramo, cuadro del original)."""
+        uid, n = key
+        N = max(1, int(getattr(d, "cuadros", 1) or 1))
+        to_end = bool(getattr(d, "hasta_fin_clip", False))
+        hi = math.inf if to_end else n + N
+        out: list[tuple[int, int]] = []
+        g = 0
+        for s in self.segments:
+            c = s.frame_count()
+            if s.uid == uid and c:
+                f0 = s.first_frame()
+                a, b = max(n, f0), min(hi, f0 + c)
+                if a < b:
+                    ga, gb = g + a - f0, g + int(b) - f0
+                    if out and out[-1][1] == ga:
+                        out[-1] = (out[-1][0], gb)
+                    else:
+                        out.append((ga, gb))
+            g += c
+        if out and self.long_mode == "cuadros" and not to_end:
+            a = out[0][0]
+            return [(a, min(a + N, g))]
+        return out
+
+    def drawing_spans(self) -> list[tuple[int, int, tuple, object, list]]:
+        """(inicio, fin, clave, dibujo, intervalos) de los dibujos que se ven en la película, ordenados por inicio."""
         out = []
         for key, d in self.drawings.items():
-            k = self.frame_of_key(key)
-            if k is not None:
-                out.append((k, key, d))
-        return sorted(out, key=lambda x: x[0])
+            iv = self.drawing_intervals(key, d)
+            if iv:
+                out.append((iv[0][0], iv[-1][1], key, d, iv))
+        return sorted(out, key=lambda x: (x[0], x[2]))
+
+    def visible_drawings(self) -> list[tuple[int, tuple, object]]:
+        """(cuadro global donde empieza, clave, dibujo) de los dibujos que están en la película, ordenados."""
+        return [(a, key, d) for a, _b, key, d, _iv in self.drawing_spans()]
+
+    def drawings_at(self, k: int) -> list[tuple[tuple, object]]:
+        """Los dibujos que se ven en el cuadro global k: el que empieza antes primero (el último queda encima)."""
+        return [(key, d) for _a, _b, key, d, iv in self.drawing_spans() if any(a <= k < b for a, b in iv)]
+
+    def edit_key(self, k: int):
+        """3.5: la clave del dibujo que se edita en el cuadro k: el de arriba de los que se ven ahí; si no hay
+        ninguno, la del cuadro (un dibujo nuevo de 1 cuadro). Dibujar sobre un dibujo largo suma a ese dibujo."""
+        at = self.drawings_at(k)
+        return at[-1][0] if at else self.key_at_frame(k)
 
     # --- tamaño de la película ---
     def seg_size(self, s: Segment) -> tuple[int, int] | None:
@@ -895,6 +938,8 @@ class Doc:
                 seg_d["id"] = sg.uid
             data["dibujos"] = dib
             data["version"] = 4
+            if any("cuadros" in j or "hasta_fin_clip" in j for j in dib):
+                data["version"] = 5          # 3.5: dibujos que duran más de un cuadro
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
@@ -906,7 +951,7 @@ class Doc:
     @classmethod
     def load_edit(cls, path: str) -> tuple["Doc", list[str]]:
         data = json.loads(Path(path).read_text("utf-8"))
-        if int(data.get("version", 1) or 1) > 4:
+        if int(data.get("version", 1) or 1) > 5:
             raise ProbeError(_("Esta edición es de una versión más nueva de FiruPlayer."))
         base = Path(path).resolve().parent
         doc, missing = cls(), []
@@ -1113,6 +1158,16 @@ def output_frame_map(doc: Doc, fps: Fraction) -> dict[int, int]:
     return out
 
 
+def out_lens(lens: dict, kmap: dict) -> dict:
+    """3.5: {cuadro global: largo} -> {cuadro del video exportado: largo en cuadros exportados}."""
+    out = {}
+    for k, n in lens.items():
+        if k in kmap:
+            last = min(k + max(1, int(n)) - 1, len(kmap) - 1)
+            out[kmap[k]] = max(1, kmap.get(last, kmap[k]) + 1 - kmap[k])
+    return out
+
+
 def movie_fps(doc: Doc) -> Fraction:
     """Los cps del video exportado (los mismos que usa export_args_opts)."""
     for s in doc.segments:
@@ -1143,9 +1198,10 @@ def srt_ms(ms: int) -> str:
 NOTE_FRAMES = [1]       # 3.3: cuántos cuadros dura cada nota como subtítulo (preferencia note_frames; de fábrica 1)
 
 
-def note_end(K: int, keys: list, n: int, total: int | None) -> int:
-    """Cuadro en el que termina la nota que empieza en K: K + n, sin pisar la nota siguiente ni pasar el final."""
-    end = K + max(1, int(n))
+def note_end(K: int, keys: list, n: int, total: int | None, length: int = 1) -> int:
+    """Cuadro en el que termina la nota que empieza en K: K + lo más largo entre n (el mínimo) y length (lo que dura
+    su dibujo, 3.5), sin pisar la nota siguiente ni pasar el final."""
+    end = K + max(1, int(n), int(length or 1))
     later = [k for k in keys if k > K]
     if later:
         end = min(end, later[0])
@@ -1155,14 +1211,16 @@ def note_end(K: int, keys: list, n: int, total: int | None) -> int:
 
 
 def srt_text(notes: dict, fps: Fraction, offset_ms: int = 0, total: int | None = None,
-             frames: int | None = None) -> str:
-    """Notas {cuadro: texto} como .srt: cada nota dura `frames` cuadros (de fábrica 1, NOTE_FRAMES).
-    offset_ms: dónde empieza el video (copias); total: cuadros del video (la última nota no pasa el final)."""
+             frames: int | None = None, lens: dict | None = None) -> str:
+    """Notas {cuadro: texto} como .srt: cada nota dura al menos `frames` cuadros (de fábrica 1, NOTE_FRAMES) y, 3.5,
+    lo que dura su dibujo (lens: {cuadro: cuadros}). offset_ms: dónde empieza el video (copias); total: cuadros del
+    video (la última nota no pasa el final)."""
     n = frames or NOTE_FRAMES[0]
     keys = sorted(notes)
+    lens = lens or {}
     out = []
     for i, K in enumerate(keys, 1):
-        e = note_end(K, keys, n, total)
+        e = note_end(K, keys, n, total, lens.get(K, 1))
         out.append(f"{i}\n{srt_ms(frame_ms(K, fps) + offset_ms)} --> {srt_ms(frame_ms(e, fps) + offset_ms)}\n{notes[K]}\n")
     return "\n".join(out)
 
@@ -1254,7 +1312,7 @@ def plain_movie(doc: Doc) -> bool:
 MKV_EDIT_OPTS = dict(container="mkv", vcodec="h264", quality="max", crf=12, size="orig", fps="orig", acodec="flac")
 
 
-def mkv_copy_args(doc: Doc, out: str, notes: dict, attach: str | None) -> list[str]:
+def mkv_copy_args(doc: Doc, out: str, notes: dict, attach: str | None, lens: dict | None = None) -> list[str]:
     """Guardar un video sin edición como .mkv sin recomprimir: video y audio copiados, notas como subtítulo (un cuadro
     cada una, en el milisegundo de su cuadro), un capítulo por dibujo y los dibujos adjuntos."""
     s = doc.segments[0]
@@ -1266,7 +1324,7 @@ def mkv_copy_args(doc: Doc, out: str, notes: dict, attach: str | None) -> list[s
     if notes:
         srt = os.path.join(temp_dir(), f"notas_{id(notes)}.srt")
         with open(srt, "w", encoding="utf-8") as f:
-            f.write(srt_text(notes, fps, off, total=doc.total_frames()))
+            f.write(srt_text(notes, fps, off, total=doc.total_frames(), lens=lens))
         args += ["-i", srt]
         sub_idx = 1
     marks = sorted((k, None) for k in (attach_frames(attach) if attach else []))
@@ -1317,7 +1375,9 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
     """Argumentos de FFmpeg para exportar la película con cualquier formato (ver formatos.py).
     fit: qué hacer con los tramos de otro tamaño (ver fit_filter).
     overlay: dibujos pegados encima (2.0): {"pngs": {cuadro global: png W×H}, "blank": png transparente W×H,
-    "notes": {cuadro global: texto}, "notes_mode": "no" | "subtitulos" | "archivo"}. Cada dibujo se ve UN cuadro.
+    "notes": {cuadro global: texto}, "notes_mode": "no" | "subtitulos" | "archivo"}. 3.5: "lens": {cuadro global:
+    cuántos cuadros se ve ese png} (sin "lens", un cuadro), "starts": cuadros donde empieza cada dibujo (capítulos),
+    "note_lens": {cuadro global de la nota: cuadros que dura su dibujo}.
     3.2: "burn": False no pega los dibujos (guardar .mkv); "attach": ruta del .firudibujos que va adentro del .mkv."""
     from formatos import VCODECS, audio_args, size_filter, video_args
 
@@ -1375,7 +1435,18 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
     if overlay and overlay.get("pngs") and not audio_only:
         kmap = output_frame_map(doc, fps)
         total = sum(x[1] for x in inputs)
-        marks = sorted({kmap[k]: p for k, p in overlay["pngs"].items() if k in kmap}.items())
+        if overlay.get("out"):               # 3.5: los cuadros ya vienen en cuadros del video exportado
+            kmap = {k: k for k in range(total)}
+        lens = overlay.get("lens") or {}
+        shown = []                           # (desde, hasta) en cuadros del video exportado, png (3.5: con su largo)
+        for k, p in overlay["pngs"].items():
+            if k in kmap:
+                last = min(k + max(1, int(lens.get(k, 1))) - 1, len(kmap) - 1)
+                K1 = kmap.get(last, kmap[k]) + 1
+                shown.append((kmap[k], max(K1, kmap[k] + 1), p))
+        shown.sort(key=lambda x: (x[0], x[1]))
+        starts = overlay.get("starts")
+        marks = sorted({kmap[k]: None for k in (starts if starts is not None else overlay["pngs"]) if k in kmap}.items())
         oi = len(inputs)
         nxt = oi
         if overlay.get("burn", True):        # 3.2: al guardar un .mkv los dibujos NO se pegan (van como datos)
@@ -1392,11 +1463,14 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
             with open(lst, "w", encoding="utf-8") as f:
                 f.write("ffconcat version 1.0\n")
                 cur = 0
-                for K, png in marks:
-                    if K > cur:
-                        f.write(entry(blank, K - cur))
-                    f.write(entry(_ffconcat_path(png), 1))
-                    cur = K + 1
+                for K0, K1, png in shown:
+                    K0, K1 = max(K0, cur), min(K1, total)      # otros cps: dos pedazos en el mismo cuadro, gana el 1.º
+                    if K0 >= K1:
+                        continue
+                    if K0 > cur:
+                        f.write(entry(blank, K0 - cur))
+                    f.write(entry(_ffconcat_path(png), K1 - K0))
+                    cur = K1
                 if cur < total:
                     f.write(entry(blank, total - cur))
                 f.write(entry(blank))
@@ -1406,11 +1480,13 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
             vsrc = "[vd]"
             nxt = oi + 1
         notes = {kmap[k]: t.strip() for k, t in (overlay.get("notes") or {}).items() if k in kmap and t.strip()}
+        note_lens = (dict(overlay.get("note_lens") or {}) if overlay.get("out")
+                     else out_lens(overlay.get("note_lens") or {}, kmap))
         if c in ("mp4", "mov", "mkv"):
             if notes and overlay.get("notes_mode") == "subtitulos":
                 srt = os.path.join(temp_dir(), f"notas_{id(notes)}.srt")
                 with open(srt, "w", encoding="utf-8") as f:
-                    f.write(srt_text(notes, fps, total=total))
+                    f.write(srt_text(notes, fps, total=total, lens=note_lens))
                 args += ["-i", srt]
                 sub_idx, nxt = nxt, nxt + 1
             chap_idx = _chapters_input(args, marks, notes, total, fps)
