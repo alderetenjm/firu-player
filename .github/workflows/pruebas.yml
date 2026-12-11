@@ -89,6 +89,31 @@ jobs:
           python -c "import sys; sys.path.insert(0, '.'); import firuplayer" 
           Get-ChildItem bin
           "$PWD\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Vulkan del instalador (3.5)
+        # Prueba las mismas direcciones que el instalador (Vulkan-Urls y Vulkan-Dll, sacadas de la plantilla) y
+        # avisa si ninguna trae vulkan-1.dll de 64 bits. No frena las pruebas.
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $s = Get-Content instalador/instalador_plantilla.cmd -Raw -Encoding UTF8
+          function Log([string]$m) { Write-Host $m }
+          foreach ($n in 'Vulkan-Urls', 'Vulkan-Dll') {
+            $f = [regex]::Match($s, "(?ms)^function $n\b.*?^\}").Value
+            if (-not $f) { throw "no encontré $n en la plantilla" }
+            Invoke-Expression $f
+          }
+          $ok = $null
+          foreach ($u in (Vulkan-Urls)) {
+            try {
+              Invoke-WebRequest $u -OutFile vk.zip -UseBasicParsing
+              if (Test-Path vk) { Remove-Item vk -Recurse -Force }
+              Expand-Archive vk.zip -DestinationPath vk -Force
+              $d = Vulkan-Dll vk
+              if ($d) { $ok = $u; Write-Host "OK: $u -> $($d.FullName)"; break }
+              Write-Host "sin vulkan-1.dll de 64 bits: $u"
+            } catch { Write-Host "no anduvo: $u ($($_.Exception.Message))" }
+          }
+          if (-not $ok) { Write-Host "::warning::Ninguna dirección de Vulkan del instalador anduvo"; exit 1 }
       - name: Pruebas (de a una)
         shell: bash
         env:
