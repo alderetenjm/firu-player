@@ -35,22 +35,57 @@ if (-not (Test-Path bin\ffmpeg.exe) -or -not (Test-Path bin\ffprobe.exe)) {
     Remove-Item bin\ffmpeg.zip; Remove-Item bin\ffmpeg_tmp -Recurse
 }
 
+function Vulkan-Urls {
+    # 3.5: el link «latest» de LunarG dejó de andar: se pregunta la última versión y se prueban sus nombres
+    $base = "https://sdk.lunarg.com/sdk/download"
+    $urls = @()
+    try {
+        $v = (Invoke-WebRequest "https://vulkan.lunarg.com/sdk/latest/windows.txt" -UseBasicParsing -TimeoutSec 15).Content.Trim()
+        if ($v -match '^[0-9]+(\.[0-9]+){2,3}$') {
+            $urls += "$base/$v/windows/VulkanRT-X64-$v-Components.zip"
+            $urls += "$base/$v/windows/vulkan-runtime-components.zip"
+        }
+    } catch { Write-Host "  No pude preguntar la versión de Vulkan: $($_.Exception.Message)" }
+    $urls += "$base/latest/windows/vulkan-runtime-components.zip"
+    try {
+        foreach ($w in @(Invoke-RestMethod "https://vulkan.lunarg.com/sdk/versions/windows.json" -TimeoutSec 15 | Select-Object -First 6)) {
+            $urls += "$base/$w/windows/vulkan-runtime-components.zip"
+            $urls += "$base/$w/windows/VulkanRT-X64-$w-Components.zip"
+        }
+    } catch { Write-Host "  No pude pedir la lista de versiones de Vulkan: $($_.Exception.Message)" }
+    return @($urls | Select-Object -Unique)
+}
+
+function Vulkan-Dll([string]$dir) {
+    $all = @(Get-ChildItem $dir -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue)
+    $d = $all | Where-Object { $_.FullName -match 'x64|amd64' } | Select-Object -First 1
+    if (-not $d) { $d = $all | Where-Object { $_.FullName -notmatch 'x86|32|arm' } | Select-Object -First 1 }
+    return $d
+}
+
 # 4) vulkan-1.dll (libmpv la necesita; viene con los drivers de video, pero no siempre está)
 $extra = @()
 if (-not (Test-Path "$env:WINDIR\System32\vulkan-1.dll") -and -not (Test-Path bin\vulkan-1.dll)) {
     Write-Host "Esta PC no tiene vulkan-1.dll: lo bajo."
     try {
-        Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip" -OutFile bin\vkrt.zip -UseBasicParsing
-        Expand-Archive bin\vkrt.zip -DestinationPath bin\vkrt -Force
-        Get-ChildItem bin\vkrt -Recurse -Filter vulkan-1.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1 | Copy-Item -Destination bin\vulkan-1.dll
-        Remove-Item bin\vkrt.zip; Remove-Item bin\vkrt -Recurse
+        foreach ($u in (Vulkan-Urls)) {
+            try {
+                Invoke-WebRequest $u -OutFile bin\vkrt.zip -UseBasicParsing
+                Expand-Archive bin\vkrt.zip -DestinationPath bin\vkrt -Force
+                $dll = Vulkan-Dll bin\vkrt
+                if ($dll) { Copy-Item $dll.FullName -Destination bin\vulkan-1.dll }
+            } catch { Write-Host "  $u no anduvo: $($_.Exception.Message)" }
+            Remove-Item bin\vkrt.zip -ErrorAction SilentlyContinue; Remove-Item bin\vkrt -Recurse -ErrorAction SilentlyContinue
+            if (Test-Path bin\vulkan-1.dll) { break }
+        }
+        if (-not (Test-Path bin\vulkan-1.dll)) { throw "ninguna dirección anduvo" }
     } catch { Write-Host "No pude bajar vulkan-1.dll; corré arreglar_vulkan.ps1 después." -ForegroundColor Yellow }
 }
 if (Test-Path bin\vulkan-1.dll) { $extra = @("--add-binary", "bin\vulkan-1.dll;.") }
 
 # 4b) Fecha y hora de compilación (Ayuda → Acerca de)
 $build = [System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'Argentina Standard Time').ToString('yyyy-MM-dd HH:mm')
-Set-Content -Encoding UTF8 -Path version_build.py -Value "VERSION = `"3.4 beta`"`nBUILD = `"$build`"`nBUILD_TZ = `"America/Argentina/Buenos_Aires`""
+Set-Content -Encoding UTF8 -Path version_build.py -Value "VERSION = `"3.5 beta`"`nBUILD = `"$build`"`nBUILD_TZ = `"America/Argentina/Buenos_Aires`""
 
 # 5) Empaquetar
 .\.venv\Scripts\pyinstaller.exe --noconfirm --windowed --name FiruPlayer --icon icono.ico `

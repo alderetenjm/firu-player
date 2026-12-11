@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-APP_VERSION = "3.4 beta"
+APP_VERSION = "3.5 beta"
 
 
 def build_info() -> str:

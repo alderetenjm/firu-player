@@ -4,7 +4,7 @@
 
 A lightweight video player and editor for Windows, modeled on QuickTime 7 Pro and extended for animators who review renders frame by frame. Built in Python with PySide6, libmpv and FFmpeg.
 
-> Current version: **3.4 beta**. Developed by **Juan Manuel Alderete Núñez**, in collaboration with Gabriel Elías Sabsay, an animator who tested every beta.
+> Current version: **3.5 beta**. Developed by **Juan Manuel Alderete Núñez**, in collaboration with Gabriel Elías Sabsay, an animator who tested every beta.
 
 ## What it does
 
@@ -86,7 +86,7 @@ Each release is on the [Releases](https://github.com/alderetenjm/firu-player/rel
 
 Reproductor y editor liviano de video para Windows. Toma como modelo a QuickTime 7 Pro y le suma lo que necesita un animador que revisa renders cuadro a cuadro. Está hecho en Python con PySide6, libmpv y FFmpeg.
 
-> Versión actual: **3.4 beta**. Desarrollado por **Juan Manuel Alderete Núñez**, con la colaboración de Gabriel Elías Sabsay, animador que probó cada beta.
+> Versión actual: **3.5 beta**. Desarrollado por **Juan Manuel Alderete Núñez**, con la colaboración de Gabriel Elías Sabsay, animador que probó cada beta.
 
 ## Qué hace
 
