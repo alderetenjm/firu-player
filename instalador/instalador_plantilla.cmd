@@ -102,6 +102,33 @@ function Bajar-Una([string]$url, [string]$out, [string]$que) {
     Detalle ''
 }
 
+function Vulkan-Urls {
+    # 3.5: direcciones del runtime de Vulkan, de la más probable a la menos (la última es el «latest» viejo)
+    $base = 'https://sdk.lunarg.com/sdk/download'
+    $urls = @()
+    try {
+        $req = [Net.HttpWebRequest]::Create('https://vulkan.lunarg.com/sdk/latest/windows.txt')
+        $req.UserAgent = 'FiruPlayer-instalador'
+        $req.Timeout = 15000
+        $resp = $req.GetResponse()
+        try { $v = (New-Object IO.StreamReader($resp.GetResponseStream())).ReadToEnd().Trim() } finally { $resp.Close() }
+        if ($v -match '^[0-9]+(\.[0-9]+){2,3}$') {
+            $urls += "$base/$v/windows/VulkanRT-X64-$v-Components.zip"
+            $urls += "$base/$v/windows/vulkan-runtime-components.zip"
+        } else { Log "Versión de Vulkan rara: $v" }
+    } catch { Log "No pude preguntar la versión de Vulkan: $($_.Exception.Message)" }
+    $urls += "$base/latest/windows/vulkan-runtime-components.zip"
+    return $urls
+}
+
+function Vulkan-Dll([string]$dir) {
+    # el vulkan-1.dll de 64 bits: el de una carpeta x64 o, si no hay, uno que no esté en una de 32 bits
+    $all = @(Get-ChildItem -LiteralPath $dir -Recurse -Filter 'vulkan-1.dll' -ErrorAction SilentlyContinue)
+    $d = $all | Where-Object { $_.FullName -match 'x64|amd64' } | Select-Object -First 1
+    if (-not $d) { $d = $all | Where-Object { $_.FullName -notmatch 'x86|32|arm' } | Select-Object -First 1 }
+    return $d
+}
+
 function Bajar([string]$url, [string]$out, [string]$que) {
     for ($i = 1; $i -le 3; $i++) {
         try { Bajar-Una $url $out $que; return }
@@ -392,15 +419,24 @@ function Instalar-Pasos {
     # 6) vulkan-1.dll (viene con los drivers de video, pero no siempre está) y runtime de Visual C++
     Paso 6 'Revisando Vulkan y Visual C++'
     if (-not (Test-Path "$env:WINDIR\System32\vulkan-1.dll") -and -not (Test-Path -LiteralPath (Join-Path $BinDir 'vulkan-1.dll'))) {
-        try {
-            $f = Join-Path $Tmp 'vkrt.zip'
-            Bajar 'https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip' $f 'Vulkan'
-            $x = Join-Path $Tmp 'vkrt'
-            Descomprimir-Zip $f $x
-            Get-ChildItem -LiteralPath $x -Recurse -Filter 'vulkan-1.dll' | Where-Object { $_.FullName -match 'x64' } |
-                Select-Object -First 1 | Copy-Item -Destination (Join-Path $BinDir 'vulkan-1.dll') -Force
-            Log 'vulkan-1.dll agregado (esta PC no lo tenía).'
-        } catch { Log "No pude bajar vulkan-1.dll: $($_.Exception.Message)" }
+        # 3.5: el link «latest» de LunarG dejó de andar: se pregunta la última versión y se prueban sus nombres
+        foreach ($u in (Vulkan-Urls)) {
+            try {
+                $f = Join-Path $Tmp 'vkrt.zip'
+                Bajar-Una $u $f 'Vulkan'
+                $x = Join-Path $Tmp 'vkrt'
+                if (Test-Path -LiteralPath $x) { Remove-Item -LiteralPath $x -Recurse -Force }
+                Descomprimir-Zip $f $x
+                $dll = Vulkan-Dll $x
+                if ($dll) {
+                    Copy-Item -LiteralPath $dll.FullName -Destination (Join-Path $BinDir 'vulkan-1.dll') -Force
+                    Log 'vulkan-1.dll agregado (esta PC no lo tenía).'
+                    break
+                }
+                Log "  $u no trae vulkan-1.dll de 64 bits"
+            } catch { Log "  No pude bajar Vulkan de ${u}: $($_.Exception.Message)" }
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $BinDir 'vulkan-1.dll'))) { Log 'No pude bajar vulkan-1.dll.' }
     }
     if (-not (Test-Path "$env:WINDIR\System32\msvcp140.dll") -or -not (Test-Path "$env:WINDIR\System32\vcruntime140_1.dll")) {
         try {
