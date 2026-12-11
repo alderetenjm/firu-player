@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FiruPlayer · a lightweight video player and editor for Windows</title>
+<meta name="description" content="FiruPlayer: a lightweight video player and editor for Windows, with frame stepping, loops, cut and paste, synchronized windows, and drawings and notes per frame. Free and open source (GPL-3.0).">
+<meta property="og:title" content="FiruPlayer">
+<meta property="og:description" content="A lightweight video player and editor for Windows. Free and open source.">
+<meta property="og:image" content="../img/reproductor-en.webp">
+<link rel="icon" href="../img/icono.png">
+<link rel="alternate" hreflang="es" href="../">
+<style>
+  :root {
+    --fondo: #f6f5f9; --tarjeta: #ffffff; --texto: #1d1b24; --suave: #5d5a6b; --borde: #e2e0ea;
+    --acento: #6d4ee0; --acento-2: #ffc53d; --sombra: 0 10px 30px rgba(40, 20, 90, .12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo: #15131b; --tarjeta: #1f1c28; --texto: #ecebf2; --suave: #a7a3b8; --borde: #2f2b3b;
+            --acento: #9b85ff; --sombra: 0 10px 30px rgba(0, 0, 0, .45); }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; background: var(--fondo);
+         color: var(--texto); line-height: 1.55; }
+  a { color: var(--acento); }
+  .ancho { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+  header { padding: 56px 0 32px; text-align: center; }
+  .idioma { position: absolute; top: 16px; right: 20px; font-size: .95rem; }
+  header { position: relative; }
+  .marca { display: inline-flex; align-items: center; gap: 14px; }
+  .marca img { width: 64px; height: 64px; }
+  h1 { font-size: clamp(2.2rem, 5vw, 3.2rem); margin: 0; letter-spacing: -.02em; }
+  .bajada { font-size: 1.2rem; color: var(--suave); max-width: 640px; margin: 14px auto 28px; }
+  .boton { display: inline-flex; align-items: center; gap: 10px; background: var(--acento); color: #fff;
+           text-decoration: none; font-weight: 600; font-size: 1.15rem; padding: 16px 30px; border-radius: 12px;
+           box-shadow: var(--sombra); transition: transform .12s ease; }
+  .boton:hover { transform: translateY(-2px); }
+  .boton svg { width: 22px; height: 22px; }
+  .detalle { margin-top: 12px; color: var(--suave); font-size: .92rem; }
+  .detalle a { color: var(--suave); }
+  figure { margin: 36px auto 0; }
+  figure img { width: 100%; height: auto; border-radius: 12px; box-shadow: var(--sombra); display: block; }
+  figcaption { color: var(--suave); font-size: .9rem; text-align: center; margin-top: 8px; }
+  section { padding: 36px 0; }
+  h2 { font-size: 1.6rem; margin: 0 0 18px; }
+  .grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+  .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 12px; padding: 18px 20px; }
+  .tarjeta h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  .tarjeta p { margin: 0; color: var(--suave); }
+  .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: center; }
+  @media (max-width: 760px) { .dos { grid-template-columns: 1fr; } }
+  ol, ul { padding-left: 1.2em; }
+  li { margin: 4px 0; }
+  .aviso { border-left: 4px solid var(--acento-2); background: var(--tarjeta); padding: 12px 16px; border-radius: 8px; }
+  .pronto { display: inline-block; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+            background: var(--borde); color: var(--suave); padding: 2px 8px; border-radius: 99px; margin-left: 6px; }
+  footer { border-top: 1px solid var(--borde); padding: 24px 0 40px; color: var(--suave); font-size: .9rem; text-align: center; }
+  code { background: var(--borde); padding: 1px 6px; border-radius: 4px; font-size: .9em; }
+</style>
+</head>
+<body>
+
+<header class="ancho">
+  <a class="idioma" href="../" hreflang="es" lang="es">Español</a>
+  <div class="marca"><img src="../img/icono.png" alt=""><h1>FiruPlayer</h1></div>
+  <p class="bajada">A lightweight video player and editor for Windows, made for reviewing animation frame by frame.
+    Free and open source.</p>
+  <!-- La dirección del instalador la completa el workflow «Página» al publicar (y el script de abajo la actualiza
+       al abrir la página). Si las dos cosas fallan, el botón lleva a la lista de versiones de GitHub. -->
+  <a id="descargar" class="boton" href="__EXE_URL__">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+         stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+    Download for Windows
+  </a>
+  <p class="detalle">
+    <span id="version">__VERSION__</span> · Windows 10 and 11 ·
+    <a id="zip" href="__ZIP_URL__">as .zip</a> ·
+    <a href="https://github.com/alderetenjm/firu-player/releases">all versions</a>
+  </p>
+  <figure>
+    <img src="../img/reproductor-en.webp" width="1280" height="720" alt="The FiruPlayer window playing a video">
+  </figure>
+</header>
+
+<main class="ancho">
+  <section>
+    <h2>What it does</h2>
+    <div class="grilla">
+      <div class="tarjeta"><h3>Frame by frame</h3>
+        <p>Step forward and back one frame at a time, scrub the timeline with picture and sound, zoom and pan.</p></div>
+      <div class="tarjeta"><h3>Loops</h3>
+        <p>Mark a range with In and Out points and play it over and over.</p></div>
+      <div class="tarjeta"><h3>Cut, copy and paste</h3>
+        <p>Frame-exact edits with undo and redo, without touching the original files.</p></div>
+      <div class="tarjeta"><h3>Synchronized windows</h3>
+        <p>Open several videos and Ctrl+Enter starts them together from the same frame, in a loop too.</p></div>
+      <div class="tarjeta"><h3>Drawings and notes per frame</h3>
+        <p>Pencil, eraser, arrow and text on each frame, plus notes you can export as <code>.txt</code> or <code>.srt</code>.</p></div>
+      <div class="tarjeta"><h3>Export</h3>
+        <p>H.264, ProRes, WhatsApp, Instagram and dozens of other combinations, with drawings burned in or separate.</p></div>
+      <div class="tarjeta"><h3>Rotate and mirror</h3>
+        <p>Per segment, applied on export.</p></div>
+      <div class="tarjeta"><h3>Lightweight</h3>
+        <p>Uses libmpv and FFmpeg to play almost any format on modest hardware. In English and Spanish, with a light or dark theme.</p></div>
+    </div>
+  </section>
+
+  <section class="dos">
+    <figure style="margin:0">
+      <img src="../img/dibujos-en.webp" width="1435" height="720" loading="lazy" alt="Drawing mode: the palette on the left and a red stroke on the frame">
+      <figcaption>Press Tab for drawing mode: whatever you draw stays attached to that frame.</figcaption>
+    </figure>
+    <div>
+      <h2>How to install</h2>
+      <ol>
+        <li>Download <strong id="nombre-exe">the installer</strong> with the button above and open it.</li>
+        <li>The installer downloads Python, Qt, libmpv and FFmpeg from their official sites, so you need an internet connection.</li>
+        <li>If FiruPlayer is already installed, it updates in place and keeps your settings.</li>
+      </ol>
+      <p class="aviso">The installer is not signed yet, so Windows may show “Windows protected your PC”.
+        Click <strong>More info</strong> and then <strong>Run anyway</strong>.
+        If you can't send an <code>.exe</code> in a chat app, use the <code>.zip</code> version, which has the same installer inside.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Open source</h2>
+    <p>FiruPlayer is free software under the <a href="https://github.com/alderetenjm/firu-player/blob/main/LICENSE">GPL-3.0</a> license:
+      you can use it, read the code, copy it and change it. It is built in Python with PySide6, libmpv and FFmpeg.</p>
+    <p><a href="https://github.com/alderetenjm/firu-player">View the code on GitHub</a> ·
+       <a href="https://github.com/alderetenjm/firu-player/blob/main/CHANGELOG.md">Changelog</a> ·
+       <a href="https://github.com/alderetenjm/firu-player/blob/main/THIRD-PARTY-LICENSES.md">Third-party licenses</a></p>
+    <ul>
+      <li>Linux version <span class="pronto">Coming soon</span></li>
+      <li>On the Microsoft Store <span class="pronto">Coming soon</span></li>
+      <li>Donations <span class="pronto">Coming soon</span></li>
+    </ul>
+  </section>
+</main>
+
+<footer class="ancho">
+  FiruPlayer · made by Juan Manuel Alderete Núñez · GPL-3.0
+</footer>
+
+<script>
+// Busca la última versión publicada (incluye las beta, que GitHub marca como prerelease y por eso no aparecen
+// en /releases/latest) y apunta el botón a su instalador .exe. Si no hay internet o la API no responde,
+// queda la dirección que puso el workflow al publicar la página.
+(function () {
+  var REPO = "alderetenjm/firu-player";
+  var LISTA = "https://github.com/" + REPO + "/releases";
+  var boton = document.getElementById("descargar"), zip = document.getElementById("zip");
+  var version = document.getElementById("version"), nombre = document.getElementById("nombre-exe");
+  function poner(rel) {
+    var exe = null, z = null;
+    rel.assets.forEach(function (a) {
+      if (/\.exe$/i.test(a.name)) exe = a;
+      if (/\.zip$/i.test(a.name)) z = a;
+    });
+    if (!exe) return false;
+    boton.href = exe.browser_download_url;
+    nombre.textContent = exe.name;
+    zip.href = z ? z.browser_download_url : LISTA;
+    version.textContent = rel.name || rel.tag_name;
+    return true;
+  }
+  // sin el workflow (por ejemplo, al abrir el archivo suelto) los marcadores quedan: mandarlos a la lista
+  if (boton.getAttribute("href").indexOf("__") === 0) {
+    boton.href = LISTA; zip.href = LISTA; version.textContent = "Latest version";
+  } else {
+    var n = boton.href.split("/").pop();
+    if (n) nombre.textContent = decodeURIComponent(n);
+  }
+  fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=10")
+    .then(function (r) { return r.ok ? r.json() : []; })
+    .then(function (rels) {
+      for (var i = 0; i < rels.length; i++) if (!rels[i].draft && poner(rels[i])) return;
+    })
+    .catch(function () {});
+})();
+</script>
+</body>
+</html>
