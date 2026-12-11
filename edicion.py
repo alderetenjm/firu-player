@@ -1435,6 +1435,8 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
     if overlay and overlay.get("pngs") and not audio_only:
         kmap = output_frame_map(doc, fps)
         total = sum(x[1] for x in inputs)
+        if overlay.get("out"):               # 3.5: los cuadros ya vienen en cuadros del video exportado
+            kmap = {k: k for k in range(total)}
         lens = overlay.get("lens") or {}
         shown = []                           # (desde, hasta) en cuadros del video exportado, png (3.5: con su largo)
         for k, p in overlay["pngs"].items():
@@ -1478,7 +1480,8 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
             vsrc = "[vd]"
             nxt = oi + 1
         notes = {kmap[k]: t.strip() for k, t in (overlay.get("notes") or {}).items() if k in kmap and t.strip()}
-        note_lens = out_lens(overlay.get("note_lens") or {}, kmap)
+        note_lens = (dict(overlay.get("note_lens") or {}) if overlay.get("out")
+                     else out_lens(overlay.get("note_lens") or {}, kmap))
         if c in ("mp4", "mov", "mkv"):
             if notes and overlay.get("notes_mode") == "subtitulos":
                 srt = os.path.join(temp_dir(), f"notas_{id(notes)}.srt")

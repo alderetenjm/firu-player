@@ -137,9 +137,11 @@ function Vulkan-Urls {
 
 function Vulkan-Dll([string]$dir) {
     # el vulkan-1.dll de 64 bits: el de una carpeta x64 o, si no hay, uno que no esté en una de 32 bits
+    # (se mira la ruta adentro del zip, no la carpeta temporal: «C:\Users\Carmen» tiene «arm»)
+    $root = (Get-Item -LiteralPath $dir).FullName
     $all = @(Get-ChildItem -LiteralPath $dir -Recurse -Filter 'vulkan-1.dll' -ErrorAction SilentlyContinue)
-    $d = $all | Where-Object { $_.FullName -match 'x64|amd64' } | Select-Object -First 1
-    if (-not $d) { $d = $all | Where-Object { $_.FullName -notmatch 'x86|32|arm' } | Select-Object -First 1 }
+    $d = $all | Where-Object { $_.FullName.Substring($root.Length) -match 'x64|amd64' } | Select-Object -First 1
+    if (-not $d) { $d = $all | Where-Object { $_.FullName.Substring($root.Length) -notmatch 'x86|32|arm' } | Select-Object -First 1 }
     return $d
 }
 

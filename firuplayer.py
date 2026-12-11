@@ -3349,8 +3349,10 @@ class PlayerWindow(QMainWindow):
         """Qué dibujo se ve (sólo en pausa / cuadro por cuadro), las marcas y el panel de notas."""
         if self.doc.empty:
             self.layer.drawing = None
+            self.layer.below = []
             self.layer.update()
             self.timeline.marks = []
+            self.timeline.spans = []
             return
         try:
             paused = bool(self.player.pause) or self.scrubbing
@@ -3384,7 +3386,9 @@ class PlayerWindow(QMainWindow):
             if cur is not None:
                 sp = next(x for x in spans if x[2] == key)
                 seen = sum(b - a for a, b in sp[4])
+                ends = [sg.first_frame() + sg.frame_count() for sg in self.doc.segments if sg.uid == key[0]]
                 info_cur = {"seen": seen, "clip": cur.hasta_fin_clip,
+                            "to_end": max(1, max(ends, default=key[1] + 1) - key[1]),
                             "short": (not cur.hasta_fin_clip and self.doc.long_mode == "imagen"
                                       and seen < cur.cuadros)}
             self.notes.refresh([(a, d, b) for a, b, _key, d, _iv in spans], frame, cur, self._fmt_frame, key,
@@ -3453,13 +3457,13 @@ class PlayerWindow(QMainWindow):
                   "cuadros": self.doc.total_frames()}
         try:
             total = self.doc.total_frames()
-            items = saved_items(self.doc.drawing_spans(), {k: k for k in range(total)}, total)   # 3.5: con su largo
+            items = saved_items(self.doc.drawing_spans(), total)     # 3.5: con su largo, uno por pedazo visible
             DB.exportar(out, items, origen)
         except OSError as e:
             QMessageBox.warning(self, APP_NAME, tr("No pude guardar:\n\n{a0}", a0=e))
             return False
         # 3.2: exportar los dibujos a otro archivo no es guardar el trabajo (al cerrar igual pregunta)
-        info(self, tr("Listo: {n} dibujos en\n{path}", n=len(vis), path=out))
+        info(self, tr("Listo: {n} dibujos en\n{path}", n=len(items), path=out))
         return True
 
     def import_drawings_file(self):
@@ -3577,7 +3581,9 @@ class PlayerWindow(QMainWindow):
         tmp = temp_dir()
         from edicion import movie_fps, output_frame_map
         kmap = output_frame_map(self.doc, movie_fps(self.doc))
-        pieces, notes, note_lens, starts = overlay_pieces(self.doc.drawing_spans())
+        total_out = (max(kmap.values()) + 1) if kmap else 0
+        # 3.5: todo en cuadros del video exportado (con otros cps, dos dibujos pueden caer en el mismo: se componen)
+        pieces, notes, note_lens, starts = overlay_pieces(out_spans(self.doc.drawing_spans(), kmap, total_out))
         pngs, lens = {}, {}
         for a, b, ds in pieces:
             p = os.path.join(tmp, f"dibujo_{id(self)}_{a}.png")
@@ -3591,8 +3597,8 @@ class PlayerWindow(QMainWindow):
             img.save(blank)
         if notes_mode == "subtitulos" and container not in ("mp4", "mov", "mkv"):
             notes_mode = "txt_srt"             # GIF, imágenes, WebM…: las notas van en archivos al lado
-        return {"pngs": pngs, "lens": lens, "starts": starts, "note_lens": note_lens,
-                "blank": blank, "notes": notes, "notes_mode": notes_mode, "kmap": kmap,
+        return {"pngs": pngs, "lens": lens, "starts": starts, "note_lens": note_lens, "out": True,
+                "total_out": total_out, "blank": blank, "notes": notes, "notes_mode": notes_mode, "kmap": kmap,
                 "fps": movie_fps(self.doc)}
 
     def _write_notes_file(self, out: str, overlay: dict | None):
@@ -3607,8 +3613,12 @@ class PlayerWindow(QMainWindow):
         from edicion import srt_text, movie_fps, out_lens
         fps = overlay.get("fps") or movie_fps(self.doc)
         kmap = overlay.get("kmap") or {}
-        notes = {kmap.get(k, k): t for k, t in overlay["notes"].items()}
-        nlens = out_lens(overlay.get("note_lens") or {}, kmap) if kmap else dict(overlay.get("note_lens") or {})
+        if overlay.get("out"):               # 3.5: las notas ya están en cuadros del video exportado
+            notes = dict(overlay["notes"])
+            nlens = dict(overlay.get("note_lens") or {})
+        else:
+            notes = {kmap.get(k, k): t for k, t in overlay["notes"].items()}
+            nlens = out_lens(overlay.get("note_lens") or {}, kmap) if kmap else dict(overlay.get("note_lens") or {})
         total = max(kmap.values(), default=self.doc.total_frames() - 1) + 1
         p = Path(out)
         try:
@@ -3789,7 +3799,9 @@ class PlayerWindow(QMainWindow):
         total = self.doc.total_frames()
         kmap = {k: k for k in range(total)} if plain else output_frame_map(self.doc, fps)
         # 3.5: un dibujo por pedazo visible, con su largo en cuadros del video guardado (ahí ya no hay tramos)
-        items = saved_items(spans, kmap, (max(kmap.values()) + 1) if kmap else total)
+        total_out = (max(kmap.values()) + 1) if kmap else total
+        ospans = out_spans(spans, kmap, total_out)          # en cuadros del video guardado
+        items = saved_items(ospans, total_out)
         notes = {K: d.nota.strip() for K, d in items if d.nota.strip()}
         nlens = {K: d.cuadros for K, d in items if d.nota.strip()}
         p = Path(out)
@@ -3803,8 +3815,8 @@ class PlayerWindow(QMainWindow):
             if plain:
                 args = ["-nostdin"] + mkv_copy_args(self.doc, tmp, notes, attach, nlens)
             else:
-                _pieces, gnotes, gnlens, starts = overlay_pieces(spans)
-                ov = {"pngs": {a: None for a in starts}, "starts": starts, "burn": False,
+                _pieces, gnotes, gnlens, starts = overlay_pieces(ospans)
+                ov = {"pngs": {a: None for a in starts}, "starts": starts, "burn": False, "out": True,
                       "notes": gnotes, "note_lens": gnlens, "notes_mode": "subtitulos", "attach": attach}
                 args = ["-nostdin"] + export_args_opts(self.doc, dict(MKV_EDIT_OPTS), tmp, self.fit_mode(), ov)
         except (OSError, ProbeError, ValueError) as e:
@@ -5658,22 +5670,40 @@ def overlay_pieces(spans: list) -> tuple[list, dict, dict, list]:
     return pieces, notes, lens, sorted(set(starts))
 
 
-def saved_items(spans: list, kmap: dict, total: int) -> list:
+def out_spans(spans: list, kmap: dict, total_out: int) -> list:
+    """3.5: drawing_spans() llevados a cuadros del video exportado (otros cps): cada intervalo [a, b) pasa a
+    [kmap[a], kmap[b]) (o hasta el final). Así un dibujo largo no pierde su último cuadro al subir los cps."""
+    out = []
+    for _a, _b, key, d, iv in spans:
+        niv = []
+        for a, b in iv:
+            if a not in kmap:
+                continue
+            A, B = kmap[a], kmap[b] if b in kmap else total_out
+            if B <= A:
+                B = A + 1
+            if niv and niv[-1][1] >= A:
+                niv[-1] = (niv[-1][0], max(niv[-1][1], B))
+            else:
+                niv.append((A, B))
+        if niv:
+            out.append((niv[0][0], niv[-1][1], key, d, niv))
+    return sorted(out, key=lambda x: (x[0], x[2]))
+
+
+def saved_items(spans: list, total: int) -> list:
     """3.5: los dibujos como van en un .firudibujos o adentro de un .mkv: [(cuadro del video guardado, Dibujo)], uno
-    por pedazo visible, con la duración que se ve. «Todo el clip» sólo si llega al final del video."""
+    por pedazo visible, con la duración que se ve (spans ya en cuadros del video guardado). «Todo el clip» sólo si
+    llega al final del video. Dos que empiezan en el mismo cuadro se juntan (el archivo tiene uno por cuadro)."""
     groups: dict = {}
     for _a, _b, _key, d, iv in spans:
         for x, y in iv:
-            if x not in kmap:
-                continue
-            K0 = kmap[x]
-            K1 = kmap.get(min(y - 1, len(kmap) - 1), K0) + 1
-            nd = d.con_duracion(max(1, K1 - K0), d.hasta_fin_clip and K1 >= total)
-            if K0 in groups:                 # otros cps: dos dibujos en el mismo cuadro guardado, se juntan
-                g = groups[K0].junto_con(nd)
-                groups[K0] = g.con_duracion(max(g.cuadros, nd.cuadros))
+            nd = d.con_duracion(max(1, y - x), d.hasta_fin_clip and y >= total)
+            if x in groups:
+                g = groups[x].junto_con(nd)
+                groups[x] = g.con_duracion(max(g.cuadros, nd.cuadros), g.hasta_fin_clip or nd.hasta_fin_clip)
             else:
-                groups[K0] = nd
+                groups[x] = nd
     return sorted(groups.items(), key=lambda x: x[0])
 
 

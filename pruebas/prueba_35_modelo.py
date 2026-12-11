@@ -160,6 +160,21 @@ try:
     check("CA-9 sin salto: corrige con la velocidad aunque haya 12 cuadros",
           g.sync_action(-12, 8, True) == "velocidad" and g.sync_action(-12, 8, False) == "salto")
     check("CA-9 con 12 cuadros la velocidad va al tope", abs(g.sync_speed_factor(-12, False) - 1.08) < 1e-9)
+    # --- revisión: exportar con otros cps (dos dibujos en el mismo cuadro exportado; el último cuadro de uno largo)
+    A = D.Dibujo((lapiz,), "a")
+    B = D.Dibujo((lapiz,), "b")
+    spans = [(1, 2, (1, 1), A, [(1, 2)]), (2, 3, (1, 2), B, [(2, 3)])]
+    kmap = {0: 0, 1: 1, 2: 1, 3: 2}                     # 60 cps en una película de 30: los cuadros 1 y 2 van al 1
+    pieces, notes, _l, _s = g.overlay_pieces(g.out_spans(spans, kmap, 3))
+    check("revisión: dos dibujos en el mismo cuadro exportado se componen y las notas se juntan",
+          len(pieces) == 1 and len(pieces[0][2]) == 2 and notes == {1: "a\nb"}, f"{pieces} {notes}")
+    kmap = {0: 0, 1: 1, 2: 2, 3: 4, 4: 5}               # 24 cps en una de 30: el cuadro 2 ocupa los exportados 2 y 3
+    os_ = g.out_spans([(0, 3, (1, 0), A.con_duracion(3), [(0, 3)])], kmap, 6)
+    check("revisión: un dibujo largo no pierde su último cuadro exportado al subir los cps", os_[0][4] == [(0, 4)],
+          str(os_[0][4]))
+    it = g.saved_items([(0, 3, (1, 0), A, [(0, 3), (5, 7)])], 7)
+    check("revisión: un dibujo partido se guarda en dos pedazos; «todo el clip» sólo si llega al final",
+          [(k, d.cuadros) for k, d in it] == [(0, 3), (5, 2)])
 except ImportError as e:
     check("CA-9 importar firuplayer", False, repr(e))
 

@@ -526,7 +526,10 @@ class NotesPanel(QFrame):
         lay.addWidget(self.dur_orig)
         self.dur_orig.hide()
         self._dur_loading = False
-        self._dur_hidden = 0                 # cuadros borrados del dibujo (pegado a la imagen): se suman al guardar
+        self._dur_key = None                 # el dibujo que muestra la fila
+        self._dur_cur = None                 # su duración (cuadros del original) y si es «todo el clip»
+        self._dur_shown = 1                  # el número que se le mostró (puede ser lo que se ve, no lo del original)
+        self._dur_to_end = 1                 # cuadros del original desde el dibujo hasta el final de su clip
         dur = QHBoxLayout()                  # 3.4: la duración de la nota, a mano (antes sólo en Preferencias)
         dur.setSpacing(4)
         tip = _("Cuántos cuadros dura, como mínimo, cada nota como subtítulo en el video exportado y en el .srt (si el "
@@ -578,11 +581,21 @@ class NotesPanel(QFrame):
         return False
 
     def _dur_edited(self, *_a):
-        if self._dur_loading or self._key is None:
+        if self._dur_loading or self._dur_key is None or self._dur_cur is None:
             return
+        cuadros, was_clip = self._dur_cur
         fin = self.dur_clip.isChecked()
         self.dur_frames.setEnabled(not fin)
-        self.duration_changed.emit(self._key, int(self.dur_frames.value()) + self._dur_hidden, fin)
+        if fin:
+            n = cuadros
+        elif was_clip:                       # se desmarcó «todo el clip»: dura lo que cubría (en el original)
+            n = self._dur_to_end
+        else:                                # el número cambió: se suma la diferencia (lo borrado sigue sin verse)
+            n = cuadros + int(self.dur_frames.value()) - self._dur_shown
+        n = max(1, min(MAX_CUADROS, n))
+        self._dur_cur = (n, fin)
+        self._dur_shown = int(self.dur_frames.value())
+        self.duration_changed.emit(self._dur_key, n, fin)
 
     def _typed(self):
         if not self._loading:            # sólo lo que escribe el usuario (no cuando el panel carga otra nota)
@@ -656,16 +669,20 @@ class NotesPanel(QFrame):
             seen = int(info.get("seen", current.cuadros))
             clip = bool(current.hasta_fin_clip)
             short = bool(info.get("short")) and not clip
-            shown = seen if (clip or short) else current.cuadros
-            self._dur_hidden = (current.cuadros - seen) if short else 0
-            if self.dur_frames.value() != max(1, shown) and not self.dur_frames.hasFocus():
-                self.dur_frames.setValue(max(1, shown))
+            shown = max(1, min(MAX_CUADROS, seen if (clip or short) else current.cuadros))
+            other = self._dur_key != self._key
+            self._dur_key = self._key
+            self._dur_cur = (current.cuadros, clip)
+            self._dur_to_end = int(info.get("to_end", seen) or 1)
+            if self.dur_frames.value() != shown and (other or not self.dur_frames.hasFocus()):
+                self.dur_frames.setValue(shown)
+            self._dur_shown = int(self.dur_frames.value())
             self.dur_clip.setChecked(clip)
             self.dur_frames.setEnabled(not clip)
             self.dur_orig.setText(tr("({n} en el original)", n=current.cuadros) if short else "")
             self.dur_orig.setVisible(short)
         else:
-            self._dur_hidden = 0
+            self._dur_key = self._dur_cur = None
             self.dur_frames.setValue(1)
             self.dur_clip.setChecked(False)
             self.dur_orig.hide()

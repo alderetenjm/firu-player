@@ -48,7 +48,9 @@ function Vulkan-Urls {
     } catch { Write-Host "  No pude preguntar la versión de Vulkan: $($_.Exception.Message)" }
     $urls += "$base/latest/windows/vulkan-runtime-components.zip"
     try {
-        foreach ($w in @(Invoke-RestMethod "https://vulkan.lunarg.com/sdk/versions/windows.json" -TimeoutSec 15 | Select-Object -First 6)) {
+        $j = (Invoke-WebRequest "https://vulkan.lunarg.com/sdk/versions/windows.json" -UseBasicParsing -TimeoutSec 15).Content
+        $vers = @([regex]::Matches($j, '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?') | ForEach-Object { $_.Value } | Select-Object -Unique -First 6)
+        foreach ($w in $vers) {
             $urls += "$base/$w/windows/vulkan-runtime-components.zip"
             $urls += "$base/$w/windows/VulkanRT-X64-$w-Components.zip"
         }
@@ -57,9 +59,10 @@ function Vulkan-Urls {
 }
 
 function Vulkan-Dll([string]$dir) {
+    $root = (Get-Item $dir).FullName
     $all = @(Get-ChildItem $dir -Recurse -Filter vulkan-1.dll -ErrorAction SilentlyContinue)
-    $d = $all | Where-Object { $_.FullName -match 'x64|amd64' } | Select-Object -First 1
-    if (-not $d) { $d = $all | Where-Object { $_.FullName -notmatch 'x86|32|arm' } | Select-Object -First 1 }
+    $d = $all | Where-Object { $_.FullName.Substring($root.Length) -match 'x64|amd64' } | Select-Object -First 1
+    if (-not $d) { $d = $all | Where-Object { $_.FullName.Substring($root.Length) -notmatch 'x86|32|arm' } | Select-Object -First 1 }
     return $d
 }
 

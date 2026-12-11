@@ -106,6 +106,8 @@ def script():
     yield from at_frame(w, 25)
     w.add_op(BLUE)
     k2 = w._draw_key()
+    yield 300
+    w._refresh_draw_ui()                     # el panel muestra el dibujo nuevo (como lo ve el usuario)
     w.notes.dur_frames.setValue(10)          # 25..34
     yield 100
     w._set_drawing(key, w.doc.drawings[key].con_duracion(20))       # 10..29: se cruza con el azul
@@ -132,6 +134,14 @@ def script():
     check("CA-4 pegado a la imagen: 20 cuadros menos 2 borrados se ven 18, y el panel dice «(20 en el original)»",
           w.notes.dur_frames.value() == 18 and w.notes.dur_orig.isVisible()
           and "20 en el original" in w.notes.dur_orig.text(), f"{w.notes.dur_frames.value()} {w.notes.dur_orig.text()}")
+    p.dur_frames.setValue(19)
+    yield 200
+    a1 = w.doc.drawings[key].cuadros
+    w._refresh_draw_ui()
+    p.dur_frames.setValue(18)
+    yield 200
+    check("revisión: con cuadros borrados, la flechita suma o resta de a uno (21, después 20)",
+          a1 == 21 and w.doc.drawings[key].cuadros == 20, f"{a1} {w.doc.drawings[key].cuadros}")
     pd = g.PrefsDialog(w)
     i = pd.c_longcuts.findData("cuadros")
     check("CA-4 Preferencias → Edición tiene «Los dibujos largos, al cortar cuadros»", i >= 0)
