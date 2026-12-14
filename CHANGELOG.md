@@ -1,5 +1,47 @@
 # Changelog
 
+## [3.6 beta] - 2026-12-14
+
+Feedback del usuario sobre la 3.5 beta (11/12) y pedidos viejos de sonido y recorte, con las decisiones de Juan Manuel
+del 11 al 14/12. Requisitos: `docs/requisitos/REQUISITOS-3.6.md`; spec: `docs/specs/2026-12-3.6/SPEC.md`; plan:
+`docs/plan/3.6/TAREAS.md`.
+
+### Nuevo
+- **Exportar en segundo plano**: la ventanita de progreso ya no bloquea; se puede seguir mirando y editando. El título
+  de la ventana dice «Exportando 42 %» y abajo aparece una barrita. Varias exportaciones esperan en fila. Cerrar la
+  ventanita o la ventana pregunta «Seguir en segundo plano» o «Cancelar exportación»; si se cierra el programa y se
+  sigue, queda un ícono junto al reloj hasta que termina, y el aviso final es el de siempre (REQ-36-E1).
+- **El perrito persigue al triángulo de play** mientras exporta, en la ventanita y en la barrita de abajo (REQ-36-E2).
+- **Recortar bordes** (Edición → Girar y espejar → Recortar bordes…): píxeles por lado, dos candaditos (arriba/abajo e izquierda/derecha
+  iguales), proporciones 1:1, 4:5, 9:16 y 16:9, vista previa en vivo. Se guarda en el `.firuedit` y se exporta; los
+  dibujos quedan en el mismo lugar de la imagen (REQ-36-D1).
+- **Volumen por encima de 100 %**: 150 % de fábrica, hasta 200 % o 300 % en Preferencias → Sonido; la barra es verde
+  hasta 100 y naranja arriba. Al exportar se pregunta si se aplica (REQ-36-C1).
+- **Ecualizador** de 10 bandas con modo simple (graves, medios, agudos), presets, «Plano» y «Apagar». Vale para todo
+  el programa; al exportar se pregunta si se aplica (REQ-36-C2).
+- **Desfase de audio** general y por archivo, ±5000 ms, en la misma ventana del ecualizador. El del archivo se guarda
+  en el `.firuedit` y al guardar `.mkv` (REQ-36-C3).
+- **Modo dibujo más visible**: borde rojo de 2 px (o un punto, o nada) que no sale en lo exportado. Si se hace algo
+  que no vale en modo dibujo, suena Windows y baja una barrita «Estás en modo dibujo» por 3 s, con «No volver a
+  mostrar»; las dos cosas se eligen en Preferencias → Edición (REQ-36-A4, A5).
+- **Íconos nuevos** (el perrito) en el programa, el instalador y la página (REQ-36-F1).
+
+### Cambiado
+- **Notas**: Enter termina la nota (Shift+Enter hace otro renglón) y Tab sale de la nota y cambia el modo dibujo; la
+  tecla se cambia en Preferencias → Atajos (REQ-36-A1, A2).
+- La casilla «Todo el clip» pasa a llamarse **«Hasta el final»**; el texto del mínimo de cuadros va en su propio
+  renglón, sin cortarse (REQ-36-A3, A6).
+- **Pegar con un tramo marcado lo reemplaza**, en un solo paso de deshacer (REQ-36-B1).
+- **Copiar en modo dibujo con un tramo** copia los dibujos y notas de todo el tramo; al pegar en otra ventana caen
+  desde el cuadro actual con la misma separación (REQ-36-B2). Copiar, cortar, pegar, borrar y deshacer se anotan en
+  la bitácora con el modo y el tramo (REQ-36-B3).
+- Versión 3.6 beta; instalador `Instalar.FiruPlayer.3.6.beta.exe`; `.firuedit` versión 6 sólo si hay recorte
+  (REQ-36-G1).
+
+### Arreglado
+- La cantidad de cuadros de un tramo marcado contaba uno de menos en algunos cortes.
+- El archivo de recuperación guarda también el recorte y el desfase.
+
 ## [3.5 beta] - 2026-12-11
 
 Pedido del usuario sobre la 3.4 beta (09/12: un dibujo que dure más de un cuadro) y sus respuestas a la propuesta de

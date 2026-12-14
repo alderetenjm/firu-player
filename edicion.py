@@ -43,6 +43,16 @@ def natural_key(path: str):
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
 
 
+_UNIQ = [0]
+
+
+def uniq() -> str:
+    """3.6: un número distinto cada vez, para los archivos temporales de cada exportación (con la fila, dos
+    exportaciones pueden estar armadas a la vez: con id() de listas ya liberadas los nombres se podían repetir)."""
+    _UNIQ[0] += 1
+    return f"{os.getpid()}_{_UNIQ[0]}"
+
+
 def temp_dir() -> str:
     """Carpeta temporal de FiruPlayer (listas de imágenes para mpv y FFmpeg). Se borra al cerrar."""
     d = os.path.join(tempfile.gettempdir(), f"FiruPlayer_{os.getpid()}")
@@ -371,6 +381,42 @@ def transformed_size(w: int, h: int, rot: float, corners: str = "negro") -> tupl
     return (_even(abs(w * math.cos(a)) + abs(h * math.sin(a))), _even(abs(w * math.sin(a)) + abs(h * math.cos(a))))
 
 
+CROP_MIN = 16
+
+
+def crop_values(W: int, H: int, l: int, r: int, t: int, b: int) -> tuple[int, int, int, int] | None:
+    """3.6: el recorte en rango: cada lado ≥ 0 y par, y que queden al menos 16 × 16 píxeles. None si no recorta."""
+    def ev(v):
+        return max(0, int(v)) // 2 * 2
+    l, r, t, b = ev(l), ev(r), ev(t), ev(b)
+    W, H = int(W), int(H)
+    while W - l - r < CROP_MIN and (l or r):
+        if r >= l:
+            r = max(0, r - 2)
+        else:
+            l = max(0, l - 2)
+    while H - t - b < CROP_MIN and (t or b):
+        if b >= t:
+            b = max(0, b - 2)
+        else:
+            t = max(0, t - 2)
+    return (l, r, t, b) if (l or r or t or b) else None
+
+
+def crop_for_ratio(W: int, H: int, rw: int, rh: int) -> tuple[int, int, int, int]:
+    """3.6: el recorte centrado más grande con la proporción rw:rh."""
+    W, H = int(W), int(H)
+    if W * rh > H * rw:                       # sobra ancho
+        nw = int(H * rw / rh) // 2 * 2
+        d = W - nw
+        l = d // 2 // 2 * 2
+        return (l, d - l, 0, 0)
+    nh = int(W * rh / rw) // 2 * 2
+    d = H - nh
+    t = d // 2 // 2 * 2
+    return (0, 0, t, d - t)
+
+
 Mat = tuple  # (a, b, c, d, e, f): x' = a x + c y + e ; y' = b x + d y + f
 
 
@@ -432,6 +478,8 @@ class Doc:
         self.fit: str | None = None         # qué hacer con tramos de otro tamaño (None: lo de Preferencias)
         self.corners: str | None = None     # 3.0: esquinas con ángulo libre: "negro" | "llenar" (None: sin elegir todavía)
         self.canvas: tuple[int, int] | None = None   # 3.0: tamaño fijado de la película (None: el del primer tramo, ya girado)
+        self.audio_delay = 0                # 3.6: desfase del audio de este archivo, en ms (+ = el audio más tarde)
+        self.crop: tuple[int, int, int, int] | None = None   # 3.6: recorte (izq., der., arriba, abajo), px de la película
 
     # --- básicos ---
     @property
@@ -555,7 +603,7 @@ class Doc:
         prev = self.undo_stack[-1][1] if self.undo_stack else {}
         new_pts = sum(d.puntos() for k, d in self.drawings.items() if prev.get(k) is not d)
         size = 400 + 220 * len(self.segments) + 60 * new_pts + 80 * len(self.drawings)
-        return copy.deepcopy(self.segments), dict(self.drawings), size, self.canvas
+        return copy.deepcopy(self.segments), dict(self.drawings), size, self.canvas, self.crop
 
     def _trim(self):
         limit = max(1, int(self.max_undo))
@@ -574,8 +622,13 @@ class Doc:
         self.undo_stack.append(self._snapshot())
         self.redo_stack.clear()
         self._trim()
+        before = self.full_size() if self.crop else None
         self.segments = new_segments
         self.modified = True
+        if self.crop and new_segments:       # 3.6: la película cambió de tamaño (otro primer tramo): que el recorte entre
+            W, H = self.full_size()
+            if (W, H) != before and W and H:
+                self.crop = crop_values(W, H, *self.crop)
 
     _last_note: object = None
 
@@ -598,11 +651,12 @@ class Doc:
         self._last_note = None
         segs, drw = snap[0], snap[1]
         canvas = snap[3] if len(snap) > 3 else None
-        if segs != self.segments or canvas != self.canvas:
+        crop = snap[4] if len(snap) > 4 else None
+        if segs != self.segments or canvas != self.canvas or crop != self.crop:
             self.modified = True
         if drw != self.drawings:
             self.drawings_dirty = True
-        self.segments, self.drawings, self.canvas = segs, drw, canvas
+        self.segments, self.drawings, self.canvas, self.crop = segs, drw, canvas, crop
 
     def undo(self) -> bool:
         if not self.undo_stack:
@@ -650,22 +704,25 @@ class Doc:
             return None
         return seg_matrix(i.width, i.height, sg.rot, sg.flip, canvas[0], canvas[1], fit, self.corners or "negro")
 
-    def _reproject(self, old_segs, old_canvas, new_segs, new_canvas, fit) -> dict:
-        """Los dibujos acompañan a la imagen: cada trazo pasa de la película vieja al original y de ahí a la nueva."""
+    def _reproject(self, old_segs, old_canvas, new_segs, new_canvas, fit, old_crop=None, new_crop=None) -> dict:
+        """Los dibujos acompañan a la imagen: cada trazo pasa de la película vieja al original y de ahí a la nueva.
+        3.6: con recorte, los dibujos están en el cuadro recortado (se suma y se resta el borde de cada lado)."""
+        l0, r0, t0, _b0 = old_crop or (0, 0, 0, 0)
+        l1, r1, t1, _b1 = new_crop or (0, 0, 0, 0)
         out = {}
         for key, d in self.drawings.items():
             so, sn = self._seg_of_key(old_segs, key), self._seg_of_key(new_segs, key)
             mo = self._matrix_for(so, old_canvas, fit) if so else None
             mn = self._matrix_for(sn, new_canvas, fit) if sn else None
-            if mo is None or mn is None or (mo == mn and old_canvas == new_canvas):
+            if mo is None or mn is None or (mo == mn and old_canvas == new_canvas and old_crop == new_crop):
                 out[key] = d
                 continue
             m = _mat_mul(mn, _mat_inv(mo))
-            wo, wn = float(old_canvas[0]), float(new_canvas[0])
+            wo, wn = float(old_canvas[0] - l0 - r0), float(new_canvas[0] - l1 - r1)
 
             def f(x, y, m=m, wo=wo, wn=wn):
-                px, py = x * wo, y * wo
-                return ((m[0] * px + m[2] * py + m[4]) / wn, (m[1] * px + m[3] * py + m[5]) / wn)
+                px, py = x * wo + l0, y * wo + t0
+                return ((m[0] * px + m[2] * py + m[4] - l1) / wn, (m[1] * px + m[3] * py + m[5] - t1) / wn)
 
             k = math.sqrt(abs(m[0] * m[3] - m[1] * m[2])) * wo / wn
             out[key] = d.mapeado(f, k)
@@ -678,16 +735,19 @@ class Doc:
         segs = self.transform_preview(a, b, op, arg)
         if segs == self.segments:
             return False
-        old_segs, old_canvas = self.segments, self.frame_size()
+        old_segs, old_canvas = self.segments, self.full_size()
         new_first = self.first_size(segs)
         final = old_canvas if (keep_canvas or self.canvas) else new_first
-        drawings = self._reproject(old_segs, old_canvas, segs, final, fit) if self.drawings else self.drawings
+        new_crop = self.crop if final == old_canvas else None     # 3.6: si cambia el tamaño, el recorte se quita
+        drawings = (self._reproject(old_segs, old_canvas, segs, final, fit, self.crop, new_crop) if self.drawings
+                    else self.drawings)
         self._last_note = None
         self.undo_stack.append(self._snapshot())
         self.redo_stack.clear()
         self._trim()
         self.segments = segs
         self.canvas = final if final != new_first else None
+        self.crop = new_crop
         if drawings is not self.drawings:
             self.drawings = {k: d for k, d in drawings.items() if not d.vacio}
             self.drawings_dirty = True
@@ -786,13 +846,53 @@ class Doc:
                 return z
         return 0, 0
 
-    def frame_size(self) -> tuple[int, int]:
-        """Tamaño de la película: el fijado (si se eligió «mantener») o el del primer tramo, ya girado."""
+    def full_size(self) -> tuple[int, int]:
+        """Tamaño de la película sin recortar: el fijado (si se eligió «mantener») o el del primer tramo, ya girado."""
         return self.canvas or self.first_size()
+
+    def frame_size(self) -> tuple[int, int]:
+        """Tamaño de la película que se ve y se exporta (3.6: ya recortada). Los dibujos van en este cuadro."""
+        W, H = self.full_size()
+        if self.crop and W and H:
+            l, r, t, b = self.crop
+            return max(2, W - l - r), max(2, H - t - b)
+        return W, H
+
+    def crop_filter(self) -> str:
+        """3.6: el filtro del recorte ('' sin recorte)."""
+        if not self.crop:
+            return ""
+        W, H = self.frame_size()
+        return f"crop={W}:{H}:{self.crop[0]}:{self.crop[2]}"
+
+    def change_crop(self, crop) -> bool:
+        """3.6: recortar los bordes (un paso de deshacer). Los dibujos quedan pegados a la imagen."""
+        W, H = self.full_size()
+        new = crop_values(W, H, *crop) if crop else None
+        if new == self.crop:
+            return False
+        l0, r0, t0, _b0 = self.crop or (0, 0, 0, 0)
+        l1, r1, t1, _b1 = new or (0, 0, 0, 0)
+        wo, wn = float(W - l0 - r0), float(W - l1 - r1)
+
+        def f(x, y):
+            return (x * wo + l0 - l1) / wn, (y * wo + t0 - t1) / wn
+
+        self._last_note = None
+        self.undo_stack.append(self._snapshot())
+        self.redo_stack.clear()
+        self._trim()
+        if self.drawings:
+            self.drawings = {k: d.mapeado(f, wo / wn) for k, d in self.drawings.items()}
+            self.drawings = {k: d for k, d in self.drawings.items() if not d.vacio}
+            self.drawings_dirty = True
+        self.crop = new
+        self.modified = True
+        return True
 
     def mixed_sizes(self) -> bool:
         """¿Hay tramos de otro tamaño que el de la película?"""
-        size = self.frame_size()
+        size = self.full_size()
         return any((z := self.seg_size(s)) is not None and z != size for s in self.segments)
 
     def has_transforms(self) -> bool:
@@ -811,14 +911,15 @@ class Doc:
         """El filtro de video que mpv aplica a toda la película ('' si no hace falta). Con un solo giro: giro + ajuste.
         Con giros distintos: un grafo que parte el video en una rama por giro y las junta con overlay, mostrando
         cada rama sólo en el tiempo de sus tramos (los cortes caen entre cuadros, así que no hay duda de cuál es)."""
+        crop = self.crop_filter()                       # 3.6: el recorte, al final
         if not (self.has_transforms() or self.mixed_sizes()):
-            return ""
-        W, H = self.frame_size()
+            return crop
+        W, H = self.full_size()
         fit_f = fit_filter(fit, W, H)
         groups = self.transform_groups()
         if len(groups) <= 1:
             g = groups[0] if groups else (0.0, False)
-            return ",".join(x for x in (transform_filter(*g, self.corners or "negro"), fit_f) if x)
+            return ",".join(x for x in (transform_filter(*g, self.corners or "negro"), fit_f, crop) if x)
         spans: dict[int, list[tuple[float, float]]] = {}
         t = 0.0
         for s in self.segments:
@@ -836,7 +937,8 @@ class Doc:
         cur = "c0"
         for k in range(1, n):
             expr = "+".join(f"gte(t,{a:.6f})*lt(t,{b:.6f})" for a, b in spans.get(k, []))
-            parts.append(f"[{cur}][c{k}]overlay=0:0:enable='{expr or 0}'" + (f"[o{k}]" if k < n - 1 else ""))
+            parts.append(f"[{cur}][c{k}]overlay=0:0:enable='{expr or 0}'" + (f",{crop}" if crop and k == n - 1 else "")
+                         + (f"[o{k}]" if k < n - 1 else ""))
             cur = f"o{k}"
         return ";".join(parts)
 
@@ -858,7 +960,7 @@ class Doc:
             if not run:
                 return
             n_list += 1
-            lst = os.path.join(temp_dir(), f"imagenes_{id(self)}_{n_list}.txt")
+            lst = os.path.join(temp_dir(), f"imagenes_{uniq()}.txt")
             with open(lst, "w", encoding="utf-8") as f:
                 for s in run:
                     f.write((s.path + "\n") * s.frame_count())
@@ -915,6 +1017,10 @@ class Doc:
             data["no_preguntar"] = self.no_ask
         if self.fit:
             data["tamaño"] = self.fit
+        if self.audio_delay:
+            data["desfase_audio"] = int(self.audio_delay)        # 3.6
+        if self.crop:
+            data["recorte"] = list(self.crop)                    # 3.6: izquierda, derecha, arriba, abajo (px)
         for s in self.segments:
             d = asdict(s)
             d.pop("uid", None)
@@ -940,6 +1046,8 @@ class Doc:
             data["version"] = 4
             if any("cuadros" in j or "hasta_fin_clip" in j for j in dib):
                 data["version"] = 5          # 3.5: dibujos que duran más de un cuadro
+        if self.crop:
+            data["version"] = 6              # 3.6: con recorte (una versión vieja mostraría los dibujos corridos)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
@@ -951,7 +1059,7 @@ class Doc:
     @classmethod
     def load_edit(cls, path: str) -> tuple["Doc", list[str]]:
         data = json.loads(Path(path).read_text("utf-8"))
-        if int(data.get("version", 1) or 1) > 5:
+        if int(data.get("version", 1) or 1) > 6:
             raise ProbeError(_("Esta edición es de una versión más nueva de FiruPlayer."))
         base = Path(path).resolve().parent
         doc, missing = cls(), []
@@ -983,8 +1091,16 @@ class Doc:
         doc.no_ask = dict(na) if isinstance(na, dict) else {}
         fit = data.get("tamaño")
         doc.fit = fit if fit in FIT_MODES else None
+        try:                                # 3.6: desfase del audio (ms)
+            doc.audio_delay = max(-5000, min(5000, int(data.get("desfase_audio", 0) or 0)))
+        except (TypeError, ValueError):
+            doc.audio_delay = 0
         for p in doc.sources():
             doc.refresh_source(p)    # releer: si los originales cambiaron, la edición se actualiza
+        rc = data.get("recorte")     # 3.6
+        if isinstance(rc, list) and len(rc) == 4 and all(isinstance(v, int) and v >= 0 for v in rc) and doc.segments:
+            W, H = doc.full_size()
+            doc.crop = crop_values(W, H, *rc) if W and H else None
         if data.get("dibujos"):     # 3.2
             import dibujos as DB
             for j in data["dibujos"]:
@@ -1082,10 +1198,11 @@ def preset_for_overwrite(path: str) -> str | None:
     return None
 
 
-def export_args(doc: Doc, preset: str, out: str, fit: str = "encajar", overlay: dict | None = None) -> list[str]:
+def export_args(doc: Doc, preset: str, out: str, fit: str = "encajar", overlay: dict | None = None,
+                sound: dict | None = None) -> list[str]:
     """Exportar con uno de los atajos (WhatsApp, Instagram, H.264, ProRes)."""
     from formatos import PRESET_OPTS
-    return export_args_opts(doc, PRESET_OPTS[preset], out, fit, overlay)
+    return export_args_opts(doc, PRESET_OPTS[preset], out, fit, overlay, sound)
 
 
 def sequence_pattern(out: str) -> str:
@@ -1110,7 +1227,7 @@ def export_inputs(doc: Doc, fps: Fraction) -> list[tuple[list[str], int, MediaIn
         nonlocal run, run_key
         if not run:
             return
-        lst = os.path.join(temp_dir(), f"exportar_{id(run)}_{len(out)}.ffconcat")
+        lst = os.path.join(temp_dir(), f"exportar_{uniq()}.ffconcat")
         with open(lst, "w", encoding="utf-8") as f:
             f.write("ffconcat version 1.0\n")
             for sg in run:
@@ -1303,8 +1420,8 @@ def is_firu_mkv(path: str) -> bool:
 def plain_movie(doc: Doc) -> bool:
     """¿La película es un solo video entero, sin cortes, giros ni lienzo? Entonces se guarda en .mkv copiando el
     video tal cual (sin recomprimir) y no hace falta preguntar el formato (3.2)."""
-    if len(doc.segments) != 1 or doc.canvas:
-        return False
+    if len(doc.segments) != 1 or doc.canvas or doc.audio_delay or getattr(doc, "crop", None):
+        return False                     # 3.6: con desfase o recorte hay que volver a comprimir
     s = doc.segments[0]
     return bool(s.whole and not s.image and not s.rot and not s.flip)
 
@@ -1322,7 +1439,7 @@ def mkv_copy_args(doc: Doc, out: str, notes: dict, attach: str | None, lens: dic
     args = ["-hide_banner", "-y", "-i", s.path]
     sub_idx = None
     if notes:
-        srt = os.path.join(temp_dir(), f"notas_{id(notes)}.srt")
+        srt = os.path.join(temp_dir(), f"notas_{uniq()}.srt")
         with open(srt, "w", encoding="utf-8") as f:
             f.write(srt_text(notes, fps, off, total=doc.total_frames(), lens=lens))
         args += ["-i", srt]
@@ -1355,7 +1472,7 @@ def _chapters_input(args: list, marks: list, notes: dict, total: int, fps: Fract
     """Marcas de capítulo: una por dibujo (con la nota como nombre), para saltar en cualquier reproductor. Agrega la
     entrada a args y devuelve su número."""
     idx = sum(1 for a in args if a == "-i")
-    meta = os.path.join(temp_dir(), f"capitulos_{id(marks)}.txt")
+    meta = os.path.join(temp_dir(), f"capitulos_{uniq()}.txt")
     with open(meta, "w", encoding="utf-8") as f:
         f.write(";FFMETADATA1\n")
         # MP4 pone el primer capítulo en 0 y los hace seguidos: va uno de «inicio» y cada dibujo dura
@@ -1371,14 +1488,16 @@ def _chapters_input(args: list, marks: list, notes: dict, total: int, fps: Fract
     return idx
 
 
-def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overlay: dict | None = None) -> list[str]:
+def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overlay: dict | None = None,
+                     sound: dict | None = None) -> list[str]:
     """Argumentos de FFmpeg para exportar la película con cualquier formato (ver formatos.py).
     fit: qué hacer con los tramos de otro tamaño (ver fit_filter).
     overlay: dibujos pegados encima (2.0): {"pngs": {cuadro global: png W×H}, "blank": png transparente W×H,
     "notes": {cuadro global: texto}, "notes_mode": "no" | "subtitulos" | "archivo"}. 3.5: "lens": {cuadro global:
     cuántos cuadros se ve ese png} (sin "lens", un cuadro), "starts": cuadros donde empieza cada dibujo (capítulos),
     "note_lens": {cuadro global de la nota: cuadros que dura su dibujo}.
-    3.2: "burn": False no pega los dibujos (guardar .mkv); "attach": ruta del .firudibujos que va adentro del .mkv."""
+    3.2: "burn": False no pega los dibujos (guardar .mkv); "attach": ruta del .firudibujos que va adentro del .mkv.
+    3.6: sound = {"volume": %, "eq": filtros, "delay": ms} (ver sonido.audio_filters); el largo no cambia."""
     from formatos import VCODECS, audio_args, size_filter, video_args
 
     c = opts["container"]
@@ -1430,7 +1549,18 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
     nv, na = (0 if audio_only else 1), (1 if want_audio else 0)
     chains.append("".join(labels) + f"concat=n={len(inputs)}:v={nv}:a={na}"
                   + ("[vc]" if nv else "") + ("[ac]" if na else ""))
+    asrc = "[ac]"
+    if want_audio:                           # 3.6: desfase, ecualizador y volumen; el largo queda igual
+        from sonido import audio_filters
+        af = audio_filters(sound)
+        if af:
+            total_s = sum(x[1] for x in inputs) / float(fps)
+            chains.append("[ac]" + ",".join(af) + f",apad,atrim=duration={total_s:.6f}[as]")
+            asrc = "[as]"
     vsrc = "[vc]"
+    if doc.crop and not audio_only and first is not None:      # 3.6: el recorte, antes de pegar los dibujos
+        chains.append(f"[vc]{doc.crop_filter()}[vcc]")
+        vsrc = "[vcc]"
     sub_idx = chap_idx = None
     if overlay and overlay.get("pngs") and not audio_only:
         kmap = output_frame_map(doc, fps)
@@ -1450,7 +1580,7 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
         oi = len(inputs)
         nxt = oi
         if overlay.get("burn", True):        # 3.2: al guardar un .mkv los dibujos NO se pegan (van como datos)
-            lst = os.path.join(temp_dir(), f"dibujos_{id(marks)}.ffconcat")
+            lst = os.path.join(temp_dir(), f"dibujos_{uniq()}.ffconcat")
             blank = _ffconcat_path(overlay["blank"])
             # «option framerate»: sin eso FFmpeg redondea los tiempos de los PNG a una grilla de 25 cps y, con 29,97 /
             # 30 / 60 cps, los dibujos caen en otro cuadro, se repiten o faltan (beta 2: arreglo)
@@ -1476,7 +1606,7 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
                 f.write(entry(blank))
             args += ["-f", "concat", "-safe", "0", "-i", lst]
             chains.append(f"[{oi}:v:0]fps={fps},format=rgba,setpts=PTS-STARTPTS,trim=end_frame={total}[ovr]")
-            chains.append("[vc][ovr]overlay=0:0:eof_action=pass:format=auto,setsar=1[vd]")
+            chains.append(f"{vsrc}[ovr]overlay=0:0:eof_action=pass:format=auto,setsar=1[vd]")
             vsrc = "[vd]"
             nxt = oi + 1
         notes = {kmap[k]: t.strip() for k, t in (overlay.get("notes") or {}).items() if k in kmap and t.strip()}
@@ -1484,7 +1614,7 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
                      else out_lens(overlay.get("note_lens") or {}, kmap))
         if c in ("mp4", "mov", "mkv"):
             if notes and overlay.get("notes_mode") == "subtitulos":
-                srt = os.path.join(temp_dir(), f"notas_{id(notes)}.srt")
+                srt = os.path.join(temp_dir(), f"notas_{uniq()}.srt")
                 with open(srt, "w", encoding="utf-8") as f:
                     f.write(srt_text(notes, fps, total=total, lens=note_lens))
                 args += ["-i", srt]
@@ -1513,7 +1643,7 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
             chains.append(f"{vsrc}{','.join(filters) or 'null'}[vout]")
     graph = ";".join(chains)
     if len(graph) > 6000:              # Windows corta la línea de comandos a ~32.000 letras: va en un archivo
-        gf = os.path.join(temp_dir(), f"filtros_{id(chains)}.txt")
+        gf = os.path.join(temp_dir(), f"filtros_{uniq()}.txt")
         with open(gf, "w", encoding="utf-8") as f:
             f.write(graph)
         args += ["-filter_complex_script", gf]
@@ -1522,7 +1652,7 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
     if not audio_only:
         args += ["-map", "[vout]"] + venc
     if want_audio:
-        args += ["-map", "[ac]"] + audio_args(opts)
+        args += ["-map", asrc] + audio_args(opts)
     if sub_idx is not None:
         args += ["-map", f"{sub_idx}:s", "-c:s", "srt" if c == "mkv" else "mov_text"]
     if chap_idx is not None:

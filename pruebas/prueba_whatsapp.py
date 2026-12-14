@@ -30,7 +30,18 @@ def check():
         d[0].grab().save("v9_whatsapp.png")
         global TMP; TMP = os.path.dirname(p)
     print("se abrió:", abiertos)
-QTimer.singleShot(16000, check)
-QTimer.singleShot(17000, app.quit)
+import time
+T0 = time.monotonic()
+def poll():
+    # Espera la ventanita hasta 60 s (antes eran 16 s fijos: en el runner de Linux de Actions a veces no alcanzaba).
+    d = [x for x in app.topLevelWidgets() if isinstance(x, WA.SendDialog) and x.isVisible()]
+    if d or time.monotonic() - T0 > 60:
+        print(f"ventanita después de {time.monotonic() - T0:.1f} s")
+        QTimer.singleShot(500, check)
+        QTimer.singleShot(1500, app.quit)
+    else:
+        QTimer.singleShot(250, poll)
+QTimer.singleShot(3000, poll)
+TMP = ""
 app.exec()
-print("carpeta temporal borrada al cerrar:", not os.path.exists(TMP))
+print("carpeta temporal borrada al cerrar:", bool(TMP) and not os.path.exists(TMP))

@@ -153,6 +153,7 @@ class DrawLayer(QWidget):
         self._pan_from: QPoint | None = None
         self._pan_moved = False
         self.editor: QLineEdit | None = None
+        self.mark = "borde"                       # 3.6: marca de modo dibujo: "borde" | "punto" | "nada"
 
     # --- coordenadas: pantalla <-> imagen (dividido por el ancho de la película) ---
     def video_rect(self) -> QRectF:
@@ -198,9 +199,32 @@ class DrawLayer(QWidget):
             p.drawImage(0, 0, img)
         p.end()
 
+    MARK_COLOR = QColor("#ff2d2d")
+
+    def _paint_mark(self):
+        """3.6: en modo dibujo, un borde rojo finito alrededor de la imagen (o un punto rojo en una esquina). Es sólo
+        de la pantalla: no está en los dibujos, así que no sale en lo exportado."""
+        if not self.active or self.mark not in ("borde", "punto"):
+            return
+        r = self.video_rect().intersected(QRectF(self.rect()))
+        if r.width() < 4 or r.height() < 4:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, self.mark == "punto")
+        if self.mark == "borde":
+            p.setPen(QPen(self.MARK_COLOR, 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(r.adjusted(1, 1, -1, -1))
+        else:
+            p.setPen(Qt.NoPen)
+            p.setBrush(self.MARK_COLOR)
+            p.drawEllipse(QPointF(r.right() - 17, r.top() + 17), 5, 5)
+        p.end()
+
     def paintEvent(self, _e):
         if self.below:
             self._paint_below()
+        self._paint_mark()
         ops = list(self.drawing.ops) if self.drawing else []
         tool = self.win.tool
         if self._pts:
@@ -466,6 +490,7 @@ class NotesPanel(QFrame):
     delete_drawing = Signal()
     frames_changed = Signal(int)         # 3.4: cuántos cuadros dura (como mínimo, 3.5) cada nota al exportar
     duration_changed = Signal(object, int, bool)   # 3.5: (clave del dibujo, cuadros en el original, todo el clip)
+    toggle_draw = Signal()               # 3.6: el atajo del modo dibujo (Tab) apretado mientras se escribe la nota
     WIDTH = 280
 
     def __init__(self, parent=None):
@@ -492,7 +517,10 @@ class NotesPanel(QFrame):
         self.edit.setObjectName("noteEdit")
         self.edit.setPlaceholderText(_("Nota de este cuadro…"))
         self.edit.setFixedHeight(96)
-        self.edit.setTabChangesFocus(True)     # Tab sigue siendo «modo dibujo»
+        self.edit.setToolTip(_("Enter: listo. Shift+Enter: otro renglón. Tab: modo dibujo."))
+        # 3.6: Tab (o el atajo que tenga «Modo dibujo») guarda la nota y cambia el modo: lo atrapa eventFilter. Ya no se
+        # usa setTabChangesFocus: la ventana no deja pasar el foco con Tab, así que el Tab terminaba escrito en la nota.
+        self.draw_keys = lambda: ["Tab"]     # la ventana lo cambia por las teclas del atajo (Preferencias → Atajos)
         self.edit.installEventFilter(self)
         self._timer = QTimer(self, interval=600, singleShot=True, timeout=self._emit_note)
         self.edit.textChanged.connect(self._typed)
@@ -509,7 +537,7 @@ class NotesPanel(QFrame):
         self.dur_frames.setFocusPolicy(Qt.ClickFocus)
         self.dur_frames.setKeyboardTracking(False)       # escribir «12» no pasa por «1»
         self.dur_frames.setToolTip(_("Cuántos cuadros se ve este dibujo (con su nota), desde su primer cuadro."))
-        self.dur_clip = QCheckBox(_("Todo el clip"))
+        self.dur_clip = QCheckBox(_("Hasta el final"))
         self.dur_clip.setObjectName("drawClip")
         self.dur_clip.setFocusPolicy(Qt.ClickFocus)
         self.dur_clip.setToolTip(_("El dibujo dura hasta el final de su clip, aunque después se lo alargue o se lo "
@@ -532,12 +560,16 @@ class NotesPanel(QFrame):
         self._dur_to_end = 1                 # cuadros del original desde el dibujo hasta el final de su clip
         dur = QHBoxLayout()                  # 3.4: la duración de la nota, a mano (antes sólo en Preferencias)
         dur.setSpacing(4)
+        # 3.6: el texto en su propio renglón (en una sola fila con el número se cortaba: «cada nota dura al m…»)
         tip = _("Cuántos cuadros dura, como mínimo, cada nota como subtítulo en el video exportado y en el .srt (si el "
                 "dibujo dura más, la nota dura lo mismo que el dibujo). (Nota: en algunos reproductores, como VLC, hace "
                 "falta que dure más cuadros para que se vea al avanzar cuadro a cuadro.)")
         lab = QLabel(_("Al exportar, cada nota dura al menos"))
         lab.setObjectName("palHint")
+        lab.setWordWrap(True)
         lab.setToolTip(tip)
+        self.frames_lab = lab
+        lay.addWidget(lab)
         self._loading_frames = False
         self.frames = QSpinBox()
         self.frames.setObjectName("noteFrames")
@@ -547,7 +579,6 @@ class NotesPanel(QFrame):
         self.frames.setToolTip(tip)
         self.frames.setFocusPolicy(Qt.ClickFocus)
         self.frames.valueChanged.connect(lambda v: None if self._loading_frames else self.frames_changed.emit(v))
-        dur.addWidget(lab)
         dur.addWidget(self.frames)
         dur.addStretch()
         lay.addLayout(dur)
@@ -568,15 +599,42 @@ class NotesPanel(QFrame):
         self.frames.setValue(max(1, min(300, int(n or 1))))
         self._loading_frames = False
 
+    def _is_draw_key(self, ev) -> bool:
+        """¿La tecla es la del atajo «Modo dibujo» (de fábrica Tab)? Tab y Shift+Tab nunca se escriben en la nota."""
+        from PySide6.QtCore import QKeyCombination
+        from PySide6.QtGui import QKeySequence
+        k = ev.key()
+        if k in (Qt.Key_Tab, Qt.Key_Backtab):
+            return True
+        if k in (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta):
+            return False
+        mods = ev.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+        try:
+            pressed = QKeySequence(QKeyCombination(mods, Qt.Key(k)))
+        except (TypeError, ValueError):
+            return False
+        try:
+            keys = list(self.draw_keys() or [])
+        except Exception:
+            keys = ["Tab"]
+        return any(QKeySequence(x).matches(pressed) == QKeySequence.ExactMatch for x in keys if x)
+
     def eventFilter(self, obj, ev):
         from PySide6.QtCore import QEvent
-        if obj is self.edit and ev.type() in (QEvent.ShortcutOverride, QEvent.KeyPress) and \
-                ev.key() == Qt.Key_Escape:
+        if obj is not self.edit or ev.type() not in (QEvent.ShortcutOverride, QEvent.KeyPress):
+            return False
+        k = ev.key()
+        plain_enter = k in (Qt.Key_Return, Qt.Key_Enter) and not (
+            ev.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier))
+        draw = self._is_draw_key(ev)
+        if k == Qt.Key_Escape or plain_enter or draw:
             if ev.type() == QEvent.ShortcutOverride:
-                ev.accept()                  # Esc en la nota: sólo deja de escribir
-            else:
-                self.flush()
-                self.edit.clearFocus()
+                ev.accept()                  # la tecla es de la nota (no de un atajo de la ventana)
+                return True
+            self.flush()                     # Esc / Enter (3.6): listo, deja de escribir
+            self.edit.clearFocus()
+            if draw:                         # 3.6: Tab guarda la nota y cambia el modo dibujo
+                self.toggle_draw.emit()
             return True
         return False
 
@@ -687,3 +745,76 @@ class NotesPanel(QFrame):
             self.dur_clip.setChecked(False)
             self.dur_orig.hide()
         self._dur_loading = False
+
+
+class DrawWarnBar(QFrame):
+    """3.6: la barrita que baja arriba del video cuando algo no se puede en modo dibujo. Se va sola a los 3 s."""
+    never_again = Signal()
+    SHOW_MS = 3000
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("drawWarn")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setStyleSheet("#drawWarn { background: #c62828; border-radius: 6px; }"
+                           "#drawWarn QLabel { color: white; font-weight: bold; }"
+                           "#drawWarn QPushButton, #drawWarn QToolButton { color: white; background: transparent;"
+                           " border: 1px solid rgba(255,255,255,0.6); border-radius: 4px; padding: 2px 8px; }")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 6, 6, 6)
+        self.lbl = QLabel(_("Estás en modo dibujo"))
+        self.lbl.setToolTip(_("Tab vuelve al modo video."))
+        self.b_never = QPushButton(_("No volver a mostrar"))
+        self.b_never.setFocusPolicy(Qt.NoFocus)
+        self.b_never.clicked.connect(self._never)
+        self.b_close = QToolButton()
+        self.b_close.setText("✕")
+        self.b_close.setFocusPolicy(Qt.NoFocus)
+        self.b_close.setToolTip(_("Cerrar"))
+        self.b_close.clicked.connect(self.hide_bar)
+        lay.addWidget(self.lbl, 1)
+        lay.addWidget(self.b_never)
+        lay.addWidget(self.b_close)
+        self._timer = QTimer(self, singleShot=True, interval=self.SHOW_MS, timeout=self.hide_bar)
+        self._anim = None
+        self.hide()
+
+    def place(self, area: QRectF | None = None):
+        """Arriba y centrada en `area` (el lugar del video en la ventana)."""
+        par = self.parentWidget()
+        if par is None:
+            return
+        a = area if area is not None else QRectF(par.rect())
+        w = int(min(a.width() - 20, max(self.sizeHint().width(), 320)))
+        x = int(a.left() + (a.width() - w) / 2)
+        self.setFixedWidth(max(120, w))
+        self._top = int(a.top() + 8)
+        self.move(x, self._top if self.isVisible() else self._top)
+
+    def show_bar(self, area: QRectF | None = None):
+        from PySide6.QtCore import QPropertyAnimation, QEasingCurve
+        self.place(area)
+        h = self.sizeHint().height()
+        self.resize(self.width(), h)
+        start = QPoint(self.x(), self._top - h - 8)
+        end = QPoint(self.x(), self._top)
+        was = self.isVisible()
+        self.show()
+        self.raise_()
+        if not was:
+            self.move(start)
+            self._anim = QPropertyAnimation(self, b"pos", self)
+            self._anim.setDuration(150)
+            self._anim.setStartValue(start)
+            self._anim.setEndValue(end)
+            self._anim.setEasingCurve(QEasingCurve.OutCubic)
+            self._anim.start()
+        self._timer.start()
+
+    def hide_bar(self):
+        self._timer.stop()
+        self.hide()
+
+    def _never(self):
+        self.never_again.emit()
+        self.hide_bar()
