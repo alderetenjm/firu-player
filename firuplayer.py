@@ -94,6 +94,7 @@ from dibujos import Dibujo
 import sonido  # noqa: E402  (3.6)
 from sonido import VolumeSlider, eq_clean, eq_filter, mpv_af  # noqa: E402
 from dibujo_vista import COLORS, DrawLayer, DrawWarnBar, NotesPanel, ToolPalette, render_image, render_stack
+from edicion import crop_values  # noqa: E402  (3.6)
 from edicion import (EDIT_EXT, EDIT_EXTS, EPS, FIT_MODES, IMAGE_EXTS, PRESETS, SHORT, export_args_opts, sequence_pattern, Doc,
                      ProbeError, Segment, cleanup_temp, compose_transform, export_args, find_tool, image_segment, is_image, natural_key,
                      quarter_turns,
@@ -1593,6 +1594,8 @@ class PlayerWindow(QMainWindow):
         self._act(gm, "Ángulo…", lambda: self.rotate_angle(False), sid="girar_angulo")
         self._act(gm, "Restablecer el giro", lambda: self.transform("restablecer"), sid="girar_restablecer")
         gm.addSeparator()
+        self._act(gm, "Recortar bordes…", self.crop_dialog, sid="recortar_bordes")      # 3.6
+        gm.addSeparator()
         dm = self._menu(gm, "Desde el cabezal hasta el final")
         dm.setProperty("group_es", "Edición")
         self._act(dm, "Desde el cabezal: girar a la derecha", lambda: self.transform("girar", 90, True), sid="desde_girar_derecha")
@@ -1666,7 +1669,7 @@ class PlayerWindow(QMainWindow):
         False = seguir, None = cancelado."""
         mode = self.doc.no_ask.get("rot_size") or pref("rot_size", "preguntar")
         if mode == "preguntar":
-            W, H = self.doc.frame_size()
+            W, H = self.doc.full_size()
             n = self.doc.first_size(self.doc.transform_preview(a, b, op, arg))
             dlg = ask(self, tr("Al girar, la película pasa de {w}×{h} a {w2}×{h2}. ¿Qué hago?", w=W, h=H, w2=n[0], h2=n[1]),
                       [("seguir", _("Seguir al primer tramo (la ventana cambia de forma)")),
@@ -1710,10 +1713,53 @@ class PlayerWindow(QMainWindow):
             a, b = self.transform_scope(from_playhead)
             d2 = Doc()
             d2.segments = self.doc.transform_preview(a, b, "girar", deg)
-            d2.canvas = self.doc.frame_size()
+            d2.canvas = self.doc.full_size()
+            d2.crop = self.doc.crop
             d2.corners = self.doc.corners or pref("rot_corners", "negro")
             if d2.corners not in ("negro", "llenar"):
                 d2.corners = "negro"
+            vf = d2.screen_filter(self.fit_mode())
+            self.player["vf"] = f"lavfi=[{vf}]" if vf else ""
+        except (SystemError, ValueError, TypeError) as e:
+            print("[vista previa]", e, file=sys.stderr)
+
+    # --- 3.6: recortar bordes ---
+    def crop_dialog(self):
+        if self.doc.empty:
+            return
+        from recorte import CropDialog
+        W, H = self.doc.full_size()
+        if not (W and H):
+            return
+        self.notes.flush()
+        self.player.pause = True
+        dlg = CropDialog(W, H, self.doc.crop, self)
+        dlg.preview.connect(self.preview_crop)
+        trace("recortar bordes: abro la ventanita", f"{W}x{H}", self.doc.crop, self._where())
+        if dlg.exec() == QDialog.Accepted:
+            self.set_crop(dlg.value())
+        else:
+            self._apply_video_filters()
+
+    def set_crop(self, crop) -> bool:
+        before = self.doc.frame_size()
+        t = self.position()
+        if not self.doc.change_crop(crop):
+            self._apply_video_filters()
+            return False
+        trace("recortar bordes:", self.doc.crop or "sin recorte", "queda", self.doc.frame_size(), self._where())
+        self._after_transform(t, before)
+        return True
+
+    def preview_crop(self, crop):
+        """Vista previa del recorte en la pantalla, sin tocar la edición."""
+        try:
+            d2 = Doc()
+            d2.segments = self.doc.segments
+            d2.canvas = self.doc.canvas
+            d2.corners = self.doc.corners
+            W, H = self.doc.full_size()
+            d2.crop = crop_values(W, H, *crop) if crop else None
             vf = d2.screen_filter(self.fit_mode())
             self.player["vf"] = f"lavfi=[{vf}]" if vf else ""
         except (SystemError, ValueError, TypeError) as e:
@@ -3354,7 +3400,7 @@ class PlayerWindow(QMainWindow):
     def _seg_sig(self):
         """Lo que obliga a recargar el video: tramos, giros y tamaño de la película."""
         return ([(sg.path, sg.start, sg.end, sg.uid, sg.rot, sg.flip) for sg in self.doc.segments],
-                self.doc.canvas, self.doc.corners)
+                self.doc.canvas, self.doc.corners, self.doc.crop)
 
     def _after_history(self, before):
         self._after_drawing_change()

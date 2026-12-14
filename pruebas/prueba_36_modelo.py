@@ -102,5 +102,52 @@ check("CA-C3 el desfase de este archivo se guarda en el .firuedit y se lee", d2.
 check("CA-C3 con desfase, guardar .mkv no copia sin recomprimir", not E.plain_movie(d2))
 doc.audio_delay = 0
 
+# ------------------------------------------------------------------ D1: recortar bordes (cuentas, filtro, archivo)
+cv = E.crop_values
+check("CA-D1 crop_values: pares y en rango", cv(320, 240, 11, 0, 7, 3) == (10, 0, 6, 2))
+check("CA-D1 crop_values: quedan al menos 16 × 16", cv(320, 240, 200, 200, 0, 0) is not None
+      and 320 - sum(cv(320, 240, 200, 200, 0, 0)[:2]) >= 16)
+check("CA-D1 crop_values: sin recorte es None", cv(320, 240, 0, 1, 0, 0) is None)
+for (W, H, rw, rh) in ((1080, 1920, 4, 5), (1920, 1080, 1, 1), (1920, 1080, 9, 16), (1080, 1920, 16, 9),
+                       (320, 240, 16, 9)):
+    l, r, t, b = E.crop_for_ratio(W, H, rw, rh)
+    w2, h2 = W - l - r, H - t - b
+    check(f"CA-D1 crop_for_ratio {W}×{H} → {rw}:{rh} da {w2}×{h2}, par y centrado",
+          all(v % 2 == 0 for v in (l, r, t, b)) and abs(w2 / h2 - rw / rh) < 0.01 and abs(l - r) <= 2
+          and abs(t - b) <= 2)
+docc = doc_for(A)
+docc.drawings = {(docc.segments[0].uid, 5): D.Dibujo(ops=(("lapiz", "#ff0000", 0.01, ((0.5, 0.25), (0.75, 0.5))),))}
+n_undo = len(docc.undo_stack)
+docc.change_crop((40, 40, 20, 20))
+check("CA-D1 recortar: la película mide lo recortado y el filtro es crop", docc.frame_size() == (240, 200)
+      and docc.crop_filter() == "crop=240:200:40:20" and docc.screen_filter().endswith("crop=240:200:40:20"))
+pts = list(docc.drawings.values())[0].ops[0][3]
+# (0.5, 0.25) de 320 de ancho = píxel (160, 80) → en lo recortado (120, 60) → /240 = (0.5, 0.25)
+check("CA-D1 el dibujo queda pegado a la imagen (mismo píxel del original)",
+      abs(pts[0][0] - 0.5) < 1e-9 and abs(pts[0][1] - 0.25) < 1e-9 and abs(pts[1][0] - (240 - 40) / 240) < 1e-9
+      and abs(list(docc.drawings.values())[0].ops[0][2] - 0.01 * 320 / 240) < 1e-9, str(pts))
+check("CA-D1 es un paso de deshacer", len(docc.undo_stack) == n_undo + 1 and docc.modified)
+oc = os.path.join(TMP, "recortado.mp4")
+export(docc, oc)
+r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                    "-of", "csv=p=0", oc], capture_output=True, text=True)
+check("CA-D1 el video exportado mide lo recortado", r.stdout.strip() == "240,200", r.stdout.strip())
+check("CA-D1 con recorte, guardar .mkv vuelve a comprimir", not E.plain_movie(docc))
+ec = os.path.join(TMP, "recortado.firuedit")
+docc.save_edit(ec)
+j = json.load(open(ec, encoding="utf-8"))
+d3, _m = E.Doc.load_edit(ec)
+check("CA-D1 el recorte se guarda en el .firuedit (versión 6) y se lee", j.get("recorte") == [40, 40, 20, 20]
+      and j.get("version") == 6 and d3.crop == (40, 40, 20, 20))
+docc.undo()
+check("CA-D1 Ctrl+Z lo saca y el dibujo vuelve", docc.crop is None and docc.frame_size() == (320, 240)
+      and list(docc.drawings.values())[0].ops[0][3][0] == (0.5, 0.25))
+docc.change_crop((40, 40, 20, 20))
+docc.change_transform(0, docc.duration, "girar", 90)
+check("CA-D1 girar 90° (cambia el tamaño): el recorte se quita", docc.crop is None and docc.frame_size() == (240, 320))
+docc.undo()
+docc.change_transform(0, docc.duration, "espejo_h")
+check("CA-D1 espejar (mismo tamaño): el recorte sigue", docc.crop == (40, 40, 20, 20))
+
 print(f"M36 {'OK' if all(ok for _n, ok in checks) else 'FALLA'} {sum(ok for _n, ok in checks)}/{len(checks)}")
 sys.exit(0 if all(ok for _n, ok in checks) else 1)

@@ -371,6 +371,42 @@ def transformed_size(w: int, h: int, rot: float, corners: str = "negro") -> tupl
     return (_even(abs(w * math.cos(a)) + abs(h * math.sin(a))), _even(abs(w * math.sin(a)) + abs(h * math.cos(a))))
 
 
+CROP_MIN = 16
+
+
+def crop_values(W: int, H: int, l: int, r: int, t: int, b: int) -> tuple[int, int, int, int] | None:
+    """3.6: el recorte en rango: cada lado ≥ 0 y par, y que queden al menos 16 × 16 píxeles. None si no recorta."""
+    def ev(v):
+        return max(0, int(v)) // 2 * 2
+    l, r, t, b = ev(l), ev(r), ev(t), ev(b)
+    W, H = int(W), int(H)
+    while W - l - r < CROP_MIN and (l or r):
+        if r >= l:
+            r = max(0, r - 2)
+        else:
+            l = max(0, l - 2)
+    while H - t - b < CROP_MIN and (t or b):
+        if b >= t:
+            b = max(0, b - 2)
+        else:
+            t = max(0, t - 2)
+    return (l, r, t, b) if (l or r or t or b) else None
+
+
+def crop_for_ratio(W: int, H: int, rw: int, rh: int) -> tuple[int, int, int, int]:
+    """3.6: el recorte centrado más grande con la proporción rw:rh."""
+    W, H = int(W), int(H)
+    if W * rh > H * rw:                       # sobra ancho
+        nw = int(H * rw / rh) // 2 * 2
+        d = W - nw
+        l = d // 2 // 2 * 2
+        return (l, d - l, 0, 0)
+    nh = int(W * rh / rw) // 2 * 2
+    d = H - nh
+    t = d // 2 // 2 * 2
+    return (0, 0, t, d - t)
+
+
 Mat = tuple  # (a, b, c, d, e, f): x' = a x + c y + e ; y' = b x + d y + f
 
 
@@ -433,6 +469,7 @@ class Doc:
         self.corners: str | None = None     # 3.0: esquinas con ángulo libre: "negro" | "llenar" (None: sin elegir todavía)
         self.canvas: tuple[int, int] | None = None   # 3.0: tamaño fijado de la película (None: el del primer tramo, ya girado)
         self.audio_delay = 0                # 3.6: desfase del audio de este archivo, en ms (+ = el audio más tarde)
+        self.crop: tuple[int, int, int, int] | None = None   # 3.6: recorte (izq., der., arriba, abajo), px de la película
 
     # --- básicos ---
     @property
@@ -556,7 +593,7 @@ class Doc:
         prev = self.undo_stack[-1][1] if self.undo_stack else {}
         new_pts = sum(d.puntos() for k, d in self.drawings.items() if prev.get(k) is not d)
         size = 400 + 220 * len(self.segments) + 60 * new_pts + 80 * len(self.drawings)
-        return copy.deepcopy(self.segments), dict(self.drawings), size, self.canvas
+        return copy.deepcopy(self.segments), dict(self.drawings), size, self.canvas, self.crop
 
     def _trim(self):
         limit = max(1, int(self.max_undo))
@@ -599,11 +636,12 @@ class Doc:
         self._last_note = None
         segs, drw = snap[0], snap[1]
         canvas = snap[3] if len(snap) > 3 else None
-        if segs != self.segments or canvas != self.canvas:
+        crop = snap[4] if len(snap) > 4 else None
+        if segs != self.segments or canvas != self.canvas or crop != self.crop:
             self.modified = True
         if drw != self.drawings:
             self.drawings_dirty = True
-        self.segments, self.drawings, self.canvas = segs, drw, canvas
+        self.segments, self.drawings, self.canvas, self.crop = segs, drw, canvas, crop
 
     def undo(self) -> bool:
         if not self.undo_stack:
@@ -651,22 +689,25 @@ class Doc:
             return None
         return seg_matrix(i.width, i.height, sg.rot, sg.flip, canvas[0], canvas[1], fit, self.corners or "negro")
 
-    def _reproject(self, old_segs, old_canvas, new_segs, new_canvas, fit) -> dict:
-        """Los dibujos acompañan a la imagen: cada trazo pasa de la película vieja al original y de ahí a la nueva."""
+    def _reproject(self, old_segs, old_canvas, new_segs, new_canvas, fit, old_crop=None, new_crop=None) -> dict:
+        """Los dibujos acompañan a la imagen: cada trazo pasa de la película vieja al original y de ahí a la nueva.
+        3.6: con recorte, los dibujos están en el cuadro recortado (se suma y se resta el borde de cada lado)."""
+        l0, r0, t0, _b0 = old_crop or (0, 0, 0, 0)
+        l1, r1, t1, _b1 = new_crop or (0, 0, 0, 0)
         out = {}
         for key, d in self.drawings.items():
             so, sn = self._seg_of_key(old_segs, key), self._seg_of_key(new_segs, key)
             mo = self._matrix_for(so, old_canvas, fit) if so else None
             mn = self._matrix_for(sn, new_canvas, fit) if sn else None
-            if mo is None or mn is None or (mo == mn and old_canvas == new_canvas):
+            if mo is None or mn is None or (mo == mn and old_canvas == new_canvas and old_crop == new_crop):
                 out[key] = d
                 continue
             m = _mat_mul(mn, _mat_inv(mo))
-            wo, wn = float(old_canvas[0]), float(new_canvas[0])
+            wo, wn = float(old_canvas[0] - l0 - r0), float(new_canvas[0] - l1 - r1)
 
             def f(x, y, m=m, wo=wo, wn=wn):
-                px, py = x * wo, y * wo
-                return ((m[0] * px + m[2] * py + m[4]) / wn, (m[1] * px + m[3] * py + m[5]) / wn)
+                px, py = x * wo + l0, y * wo + t0
+                return ((m[0] * px + m[2] * py + m[4] - l1) / wn, (m[1] * px + m[3] * py + m[5] - t1) / wn)
 
             k = math.sqrt(abs(m[0] * m[3] - m[1] * m[2])) * wo / wn
             out[key] = d.mapeado(f, k)
@@ -679,16 +720,19 @@ class Doc:
         segs = self.transform_preview(a, b, op, arg)
         if segs == self.segments:
             return False
-        old_segs, old_canvas = self.segments, self.frame_size()
+        old_segs, old_canvas = self.segments, self.full_size()
         new_first = self.first_size(segs)
         final = old_canvas if (keep_canvas or self.canvas) else new_first
-        drawings = self._reproject(old_segs, old_canvas, segs, final, fit) if self.drawings else self.drawings
+        new_crop = self.crop if final == old_canvas else None     # 3.6: si cambia el tamaño, el recorte se quita
+        drawings = (self._reproject(old_segs, old_canvas, segs, final, fit, self.crop, new_crop) if self.drawings
+                    else self.drawings)
         self._last_note = None
         self.undo_stack.append(self._snapshot())
         self.redo_stack.clear()
         self._trim()
         self.segments = segs
         self.canvas = final if final != new_first else None
+        self.crop = new_crop
         if drawings is not self.drawings:
             self.drawings = {k: d for k, d in drawings.items() if not d.vacio}
             self.drawings_dirty = True
@@ -787,13 +831,53 @@ class Doc:
                 return z
         return 0, 0
 
-    def frame_size(self) -> tuple[int, int]:
-        """Tamaño de la película: el fijado (si se eligió «mantener») o el del primer tramo, ya girado."""
+    def full_size(self) -> tuple[int, int]:
+        """Tamaño de la película sin recortar: el fijado (si se eligió «mantener») o el del primer tramo, ya girado."""
         return self.canvas or self.first_size()
+
+    def frame_size(self) -> tuple[int, int]:
+        """Tamaño de la película que se ve y se exporta (3.6: ya recortada). Los dibujos van en este cuadro."""
+        W, H = self.full_size()
+        if self.crop and W and H:
+            l, r, t, b = self.crop
+            return max(2, W - l - r), max(2, H - t - b)
+        return W, H
+
+    def crop_filter(self) -> str:
+        """3.6: el filtro del recorte ('' sin recorte)."""
+        if not self.crop:
+            return ""
+        W, H = self.frame_size()
+        return f"crop={W}:{H}:{self.crop[0]}:{self.crop[2]}"
+
+    def change_crop(self, crop) -> bool:
+        """3.6: recortar los bordes (un paso de deshacer). Los dibujos quedan pegados a la imagen."""
+        W, H = self.full_size()
+        new = crop_values(W, H, *crop) if crop else None
+        if new == self.crop:
+            return False
+        l0, r0, t0, _b0 = self.crop or (0, 0, 0, 0)
+        l1, r1, t1, _b1 = new or (0, 0, 0, 0)
+        wo, wn = float(W - l0 - r0), float(W - l1 - r1)
+
+        def f(x, y):
+            return (x * wo + l0 - l1) / wn, (y * wo + t0 - t1) / wn
+
+        self._last_note = None
+        self.undo_stack.append(self._snapshot())
+        self.redo_stack.clear()
+        self._trim()
+        if self.drawings:
+            self.drawings = {k: d.mapeado(f, wo / wn) for k, d in self.drawings.items()}
+            self.drawings = {k: d for k, d in self.drawings.items() if not d.vacio}
+            self.drawings_dirty = True
+        self.crop = new
+        self.modified = True
+        return True
 
     def mixed_sizes(self) -> bool:
         """¿Hay tramos de otro tamaño que el de la película?"""
-        size = self.frame_size()
+        size = self.full_size()
         return any((z := self.seg_size(s)) is not None and z != size for s in self.segments)
 
     def has_transforms(self) -> bool:
@@ -812,14 +896,15 @@ class Doc:
         """El filtro de video que mpv aplica a toda la película ('' si no hace falta). Con un solo giro: giro + ajuste.
         Con giros distintos: un grafo que parte el video en una rama por giro y las junta con overlay, mostrando
         cada rama sólo en el tiempo de sus tramos (los cortes caen entre cuadros, así que no hay duda de cuál es)."""
+        crop = self.crop_filter()                       # 3.6: el recorte, al final
         if not (self.has_transforms() or self.mixed_sizes()):
-            return ""
-        W, H = self.frame_size()
+            return crop
+        W, H = self.full_size()
         fit_f = fit_filter(fit, W, H)
         groups = self.transform_groups()
         if len(groups) <= 1:
             g = groups[0] if groups else (0.0, False)
-            return ",".join(x for x in (transform_filter(*g, self.corners or "negro"), fit_f) if x)
+            return ",".join(x for x in (transform_filter(*g, self.corners or "negro"), fit_f, crop) if x)
         spans: dict[int, list[tuple[float, float]]] = {}
         t = 0.0
         for s in self.segments:
@@ -837,7 +922,8 @@ class Doc:
         cur = "c0"
         for k in range(1, n):
             expr = "+".join(f"gte(t,{a:.6f})*lt(t,{b:.6f})" for a, b in spans.get(k, []))
-            parts.append(f"[{cur}][c{k}]overlay=0:0:enable='{expr or 0}'" + (f"[o{k}]" if k < n - 1 else ""))
+            parts.append(f"[{cur}][c{k}]overlay=0:0:enable='{expr or 0}'" + (f",{crop}" if crop and k == n - 1 else "")
+                         + (f"[o{k}]" if k < n - 1 else ""))
             cur = f"o{k}"
         return ";".join(parts)
 
@@ -918,6 +1004,8 @@ class Doc:
             data["tamaño"] = self.fit
         if self.audio_delay:
             data["desfase_audio"] = int(self.audio_delay)        # 3.6
+        if self.crop:
+            data["recorte"] = list(self.crop)                    # 3.6: izquierda, derecha, arriba, abajo (px)
         for s in self.segments:
             d = asdict(s)
             d.pop("uid", None)
@@ -943,6 +1031,8 @@ class Doc:
             data["version"] = 4
             if any("cuadros" in j or "hasta_fin_clip" in j for j in dib):
                 data["version"] = 5          # 3.5: dibujos que duran más de un cuadro
+        if self.crop:
+            data["version"] = 6              # 3.6: con recorte (una versión vieja mostraría los dibujos corridos)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
@@ -992,6 +1082,10 @@ class Doc:
             doc.audio_delay = 0
         for p in doc.sources():
             doc.refresh_source(p)    # releer: si los originales cambiaron, la edición se actualiza
+        rc = data.get("recorte")     # 3.6
+        if isinstance(rc, list) and len(rc) == 4 and all(isinstance(v, int) and v >= 0 for v in rc) and doc.segments:
+            W, H = doc.full_size()
+            doc.crop = crop_values(W, H, *rc) if W and H else None
         if data.get("dibujos"):     # 3.2
             import dibujos as DB
             for j in data["dibujos"]:
@@ -1449,6 +1543,9 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
             chains.append("[ac]" + ",".join(af) + f",apad,atrim=duration={total_s:.6f}[as]")
             asrc = "[as]"
     vsrc = "[vc]"
+    if doc.crop and not audio_only and first is not None:      # 3.6: el recorte, antes de pegar los dibujos
+        chains.append(f"[vc]{doc.crop_filter()}[vcc]")
+        vsrc = "[vcc]"
     sub_idx = chap_idx = None
     if overlay and overlay.get("pngs") and not audio_only:
         kmap = output_frame_map(doc, fps)
@@ -1494,7 +1591,7 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
                 f.write(entry(blank))
             args += ["-f", "concat", "-safe", "0", "-i", lst]
             chains.append(f"[{oi}:v:0]fps={fps},format=rgba,setpts=PTS-STARTPTS,trim=end_frame={total}[ovr]")
-            chains.append("[vc][ovr]overlay=0:0:eof_action=pass:format=auto,setsar=1[vd]")
+            chains.append(f"{vsrc}[ovr]overlay=0:0:eof_action=pass:format=auto,setsar=1[vd]")
             vsrc = "[vd]"
             nxt = oi + 1
         notes = {kmap[k]: t.strip() for k, t in (overlay.get("notes") or {}).items() if k in kmap and t.strip()}
