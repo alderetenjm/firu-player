@@ -43,6 +43,16 @@ def natural_key(path: str):
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
 
 
+_UNIQ = [0]
+
+
+def uniq() -> str:
+    """3.6: un número distinto cada vez, para los archivos temporales de cada exportación (con la fila, dos
+    exportaciones pueden estar armadas a la vez: con id() de listas ya liberadas los nombres se podían repetir)."""
+    _UNIQ[0] += 1
+    return f"{os.getpid()}_{_UNIQ[0]}"
+
+
 def temp_dir() -> str:
     """Carpeta temporal de FiruPlayer (listas de imágenes para mpv y FFmpeg). Se borra al cerrar."""
     d = os.path.join(tempfile.gettempdir(), f"FiruPlayer_{os.getpid()}")
@@ -612,8 +622,13 @@ class Doc:
         self.undo_stack.append(self._snapshot())
         self.redo_stack.clear()
         self._trim()
+        before = self.full_size() if self.crop else None
         self.segments = new_segments
         self.modified = True
+        if self.crop and new_segments:       # 3.6: la película cambió de tamaño (otro primer tramo): que el recorte entre
+            W, H = self.full_size()
+            if (W, H) != before and W and H:
+                self.crop = crop_values(W, H, *self.crop)
 
     _last_note: object = None
 
@@ -945,7 +960,7 @@ class Doc:
             if not run:
                 return
             n_list += 1
-            lst = os.path.join(temp_dir(), f"imagenes_{id(self)}_{n_list}.txt")
+            lst = os.path.join(temp_dir(), f"imagenes_{uniq()}.txt")
             with open(lst, "w", encoding="utf-8") as f:
                 for s in run:
                     f.write((s.path + "\n") * s.frame_count())
@@ -1212,7 +1227,7 @@ def export_inputs(doc: Doc, fps: Fraction) -> list[tuple[list[str], int, MediaIn
         nonlocal run, run_key
         if not run:
             return
-        lst = os.path.join(temp_dir(), f"exportar_{id(run)}_{len(out)}.ffconcat")
+        lst = os.path.join(temp_dir(), f"exportar_{uniq()}.ffconcat")
         with open(lst, "w", encoding="utf-8") as f:
             f.write("ffconcat version 1.0\n")
             for sg in run:
@@ -1424,7 +1439,7 @@ def mkv_copy_args(doc: Doc, out: str, notes: dict, attach: str | None, lens: dic
     args = ["-hide_banner", "-y", "-i", s.path]
     sub_idx = None
     if notes:
-        srt = os.path.join(temp_dir(), f"notas_{id(notes)}.srt")
+        srt = os.path.join(temp_dir(), f"notas_{uniq()}.srt")
         with open(srt, "w", encoding="utf-8") as f:
             f.write(srt_text(notes, fps, off, total=doc.total_frames(), lens=lens))
         args += ["-i", srt]
@@ -1457,7 +1472,7 @@ def _chapters_input(args: list, marks: list, notes: dict, total: int, fps: Fract
     """Marcas de capítulo: una por dibujo (con la nota como nombre), para saltar en cualquier reproductor. Agrega la
     entrada a args y devuelve su número."""
     idx = sum(1 for a in args if a == "-i")
-    meta = os.path.join(temp_dir(), f"capitulos_{id(marks)}.txt")
+    meta = os.path.join(temp_dir(), f"capitulos_{uniq()}.txt")
     with open(meta, "w", encoding="utf-8") as f:
         f.write(";FFMETADATA1\n")
         # MP4 pone el primer capítulo en 0 y los hace seguidos: va uno de «inicio» y cada dibujo dura
@@ -1565,7 +1580,7 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
         oi = len(inputs)
         nxt = oi
         if overlay.get("burn", True):        # 3.2: al guardar un .mkv los dibujos NO se pegan (van como datos)
-            lst = os.path.join(temp_dir(), f"dibujos_{id(marks)}.ffconcat")
+            lst = os.path.join(temp_dir(), f"dibujos_{uniq()}.ffconcat")
             blank = _ffconcat_path(overlay["blank"])
             # «option framerate»: sin eso FFmpeg redondea los tiempos de los PNG a una grilla de 25 cps y, con 29,97 /
             # 30 / 60 cps, los dibujos caen en otro cuadro, se repiten o faltan (beta 2: arreglo)
@@ -1599,7 +1614,7 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
                      else out_lens(overlay.get("note_lens") or {}, kmap))
         if c in ("mp4", "mov", "mkv"):
             if notes and overlay.get("notes_mode") == "subtitulos":
-                srt = os.path.join(temp_dir(), f"notas_{id(notes)}.srt")
+                srt = os.path.join(temp_dir(), f"notas_{uniq()}.srt")
                 with open(srt, "w", encoding="utf-8") as f:
                     f.write(srt_text(notes, fps, total=total, lens=note_lens))
                 args += ["-i", srt]
@@ -1628,7 +1643,7 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
             chains.append(f"{vsrc}{','.join(filters) or 'null'}[vout]")
     graph = ";".join(chains)
     if len(graph) > 6000:              # Windows corta la línea de comandos a ~32.000 letras: va en un archivo
-        gf = os.path.join(temp_dir(), f"filtros_{id(chains)}.txt")
+        gf = os.path.join(temp_dir(), f"filtros_{uniq()}.txt")
         with open(gf, "w", encoding="utf-8") as f:
             f.write(graph)
         args += ["-filter_complex_script", gf]

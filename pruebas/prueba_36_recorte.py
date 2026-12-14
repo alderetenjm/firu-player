@@ -104,6 +104,18 @@ def script():
     px_in, px_out = pixel(out, 5, 160 - 40 + 10, 160 - 20), pixel(out, 5, 30, 30)
     check("CA-D1 en el exportado el dibujo está en el mismo punto de la imagen (corrido por el recorte)",
           red(px_in) and not red(px_out), f"{px_in} {px_out}")
+    # revisión: el archivo de recuperación (cierre inesperado) guarda el recorte y el desfase
+    w.doc.audio_delay = 120
+    w.doc.drawings_dirty = True
+    w._write_recovery()
+    rp = w.rec_path
+    w3 = g.restore_recovery(rp) if rp else None
+    yield 800
+    check("revisión: la recuperación vuelve con el recorte y el desfase", w3 is not None and w3 is not w
+          and w3.doc.crop == w.doc.crop and w3.doc.audio_delay == 120, f"{rp} {w3 and (w3.doc.crop, w3.doc.audio_delay)}")
+    if w3 is not None:
+        w3.doc.modified = False; w3.doc.drawings_dirty = False; w3.close()
+    w.doc.audio_delay = 0
     w.undo()
     yield from wait(lambda: w.player.dwidth == 320, 8000)
     check("CA-D1 Ctrl+Z vuelve al tamaño original", w.doc.crop is None and w.player.dwidth == 320)

@@ -21,7 +21,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QApplication, QMessageBox, QProgressBar, QProgressDialog, QSystemTrayIcon
+from PySide6.QtWidgets import (QApplication, QMessageBox, QProgressBar, QProgressDialog, QPushButton,
+                               QSystemTrayIcon)
 
 from diagnostico import trace
 from edicion import NO_WINDOW
@@ -34,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 # las pone firuplayer.py: ASK(parent, texto, opciones, **kw) -> clave elegida o None (Volver)
 ASK = None
 ICON_PATH: Path | None = None
+ON_ALL_DONE = None                         # terminó todo y no queda ninguna ventana a la vista: cerrar el programa
 
 
 def _dog_pixmap() -> QPixmap | None:
@@ -150,6 +152,7 @@ class ExportJob:
     t0: float = 0.0
     rest: float | None = None
     dlg: object = None
+    modal: bool = False                 # guardar (.mkv, sobrescribir): no va a la fila y bloquea su ventana
     err: list = field(default_factory=list)
 
     @property
@@ -181,6 +184,7 @@ class ExportQueue(QObject):
         super().__init__()
         self.running: ExportJob | None = None
         self.waiting: list[ExportJob] = []
+        self.saving: list[ExportJob] = []   # guardados: corren aparte, sin esperar la fila
         self.background = False             # la ventanita se mandó a segundo plano: las que siguen, también
         self._sig = None
         self._tray = None
@@ -190,10 +194,25 @@ class ExportQueue(QObject):
         return self.running is not None or bool(self.waiting)
 
     def jobs_of(self, window) -> list[ExportJob]:
-        return [j for j in ([self.running] if self.running else []) + self.waiting if j.window is window]
+        return [j for j in ([self.running] if self.running else []) + self.waiting + self.saving
+                if j.window is window]
+
+    def active_of(self, window) -> ExportJob | None:
+        """La exportación que corre ahora para esa ventana (un guardado o la de la fila), o None."""
+        for j in self.saving:
+            if j.window is window:
+                return j
+        j = self.running
+        return j if j is not None and j.window is window else None
+
+    def busy_all(self) -> bool:
+        return self.busy() or bool(self.saving)
 
     def status(self, window=None) -> str:
         """«Exportando 42 %» (más «(1 en fila)» si hay otras esperando). '' si no exporta nada de esa ventana."""
+        sv = self.active_of(window) if window is not None else None
+        if sv is not None and sv.modal:
+            return tr("Guardando {p} %", p=int(sv.fraction * 100))
         j = self.running
         if j is None or (window is not None and j.window is not window and not self.jobs_of(window)):
             return ""
@@ -210,6 +229,10 @@ class ExportQueue(QObject):
             self._sig = _Signals()
             self._sig.progress.connect(self._on_progress, Qt.QueuedConnection)
             self._sig.done.connect(self._on_done, Qt.QueuedConnection)
+        if job.modal:                        # guardar: arranca ya, con la ventana bloqueada (si no, lo que se editara
+            self.saving.append(job)          # mientras tanto se perdía al recargar el archivo guardado)
+            self._launch(job, True)
+            return
         if not self.busy():
             self.background = False
         self.waiting.append(job)
@@ -225,11 +248,15 @@ class ExportQueue(QObject):
             return
         job = self.waiting.pop(0)
         self.running = job
+        self._launch(job, not self.background)
+
+    def _launch(self, job: ExportJob, show: bool):
         job.t0 = time.monotonic()
-        job.dlg = ExportProgress(job, _msg_parent(job.window))
-        if not self.background:
+        if show:                             # en segundo plano ni se crea (QProgressDialog se muestra sola)
+            job.dlg = ExportProgress(job, _msg_parent(job.window))
             job.dlg.show()
-        trace("exportar: arranca FFmpeg", job.name, f"({job.duration:.2f} s de película)")
+        trace("exportar: arranca FFmpeg", job.name, f"({job.duration:.2f} s de película)",
+              "(guardar)" if job.modal else "")
         threading.Thread(target=self._worker, args=(job,), daemon=True, name="exportar").start()
         self._refresh()
 
@@ -305,14 +332,16 @@ class ExportQueue(QObject):
             job.dlg.close()
             job.dlg.deleteLater()
             job.dlg = None
-        self.running = None
+        if job in self.saving:
+            self.saving.remove(job)
+        else:
+            self.running = None
         ok = not job.canceled and code == 0
         if not ok:
             try:
                 os.remove(job.out)
             except OSError:
                 pass
-        self._start_next()                   # la que sigue arranca ya (los avisos pueden quedar abiertos)
         parent = _msg_parent(job.window)
         try:
             if not ok:
@@ -329,7 +358,12 @@ class ExportQueue(QObject):
         except Exception as e:               # (una ventana ya cerrada, por ejemplo) que no corte la fila
             trace("exportar: error después de terminar", repr(e))
         self.finished.emit(job, ok)
+        if not job.modal:
+            self._start_next()               # la que sigue, después de lo de terminar (reemplazar el archivo, etc.)
         self._refresh()
+        if not self.busy_all() and not any(_visible(w) for w in QApplication.topLevelWidgets()
+                                           if w.inherits("QMainWindow")) and ON_ALL_DONE is not None:
+            ON_ALL_DONE()
 
     # --- avisos: título de las ventanas, franja, ícono junto al reloj ---
     def _refresh(self):
@@ -337,7 +371,7 @@ class ExportQueue(QObject):
         self._update_tray()
 
     def _update_tray(self):
-        from_hidden = self.busy() and not any(_visible(w) for w in QApplication.topLevelWidgets()
+        from_hidden = self.busy_all() and not any(_visible(w) for w in QApplication.topLevelWidgets()
                                               if w.inherits("QMainWindow"))
         if not from_hidden:
             if self._tray is not None:
@@ -384,6 +418,31 @@ class ExportProgress(QProgressDialog):
         self.setAutoReset(False)
         self.setValue(0)
         self.canceled.connect(self._cancel)
+        self.b_bg = None
+        if job.modal:
+            self.setWindowModality(Qt.WindowModal)
+            self.setWindowTitle(tr('Guardando — {a0}', a0=job.name))
+        else:                                # 3.6: «Seguir en segundo plano», al lado de «Cancelar»
+            from PySide6.QtWidgets import QPushButton
+            self.b_bg = QPushButton(_("Seguir en segundo plano"), self)
+            self.b_bg.clicked.connect(EXPORTS.send_to_background)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)               # QProgressDialog acomoda sus partes a mano
+        if getattr(self, "b_bg", None) is None:
+            return
+        cb = next((b for b in self.findChildren(QPushButton) if b is not self.b_bg and b.isVisible()), None)
+        hint = self.b_bg.sizeHint()
+        if cb is not None:
+            g = cb.geometry()
+            self.b_bg.setGeometry(g.left() - hint.width() - 8, g.top(), hint.width(), g.height())
+        self.b_bg.show()
+
+    def sizeHint(self):
+        h = super().sizeHint()
+        if getattr(self, "b_bg", None) is not None:
+            h.setWidth(max(h.width(), self.b_bg.sizeHint().width() * 2 + 60))
+        return h
 
     def _cancel(self):
         if not self.done_ok and not self.job.finished:
@@ -413,18 +472,22 @@ class ExportProgress(QProgressDialog):
             e.accept()
             return
         e.ignore()                       # (QProgressDialog cancelaría sin preguntar)
-        self._ask()
+        if not self.job.modal:           # guardar: sólo con «Cancelar»
+            self._ask()
 
     def reject(self):                    # Esc
         if self.done_ok or self.job.finished:
             super().reject()
             return
-        self._ask()
+        if not self.job.modal:
+            self._ask()
 
 
 def run_export(parent, ffmpeg: str, args: list[str], duration: float, out: str,
-               on_success=None, success_message=True, on_fail=None) -> ExportJob:
-    """Poner una exportación en la fila (corre en cuanto termina la anterior)."""
-    job = ExportJob(parent, ffmpeg, list(args), float(duration or 0), out, on_success, success_message, on_fail)
+               on_success=None, success_message=True, on_fail=None, modal: bool = False) -> ExportJob:
+    """Poner una exportación en la fila (corre en cuanto termina la anterior). modal: guardar (corre ya y bloquea
+    su ventana hasta terminar)."""
+    job = ExportJob(parent, ffmpeg, list(args), float(duration or 0), out, on_success, success_message, on_fail,
+                    modal=modal)
     EXPORTS.add(job)
     return job

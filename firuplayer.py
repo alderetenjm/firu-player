@@ -1473,7 +1473,7 @@ class PlayerWindow(QMainWindow):
         m.addSeparator()
         self._act(m, "Cerrar video", self.close_video, "Ctrl+Shift+W")
         self._act(m, "Cerrar ventana", self.close, "Ctrl+W")
-        self._act(m, "Salir", QApplication.closeAllWindows, "Ctrl+Q")
+        self._act(m, "Salir", quit_all, "Ctrl+Q")
         # botón Exportar de arriba: siempre despliega la lista de formatos (no hay formato predeterminado)
         em = QMenu(self.b_export)
         self._export_menu(em, shortcuts=False)
@@ -2213,6 +2213,8 @@ class PlayerWindow(QMainWindow):
             self.player.pause = not play
         self._apply_video_filters()
         self._apply_audio()
+        if self is _eq_window():
+            _eq_refresh_file()               # 3.6: otro archivo en esta ventana: su desfase
         if THUMBS is not None:
             THUMBS.new_generation()
             self.prefetch_timer.start()
@@ -2509,7 +2511,7 @@ class PlayerWindow(QMainWindow):
         self._fit_bar(Wv - (20 if floating else 0))
         th, bh = self.top.sizeHint().height(), self.bar.sizeHint().height()
         xs = self.export_strip.height() if self._exporting_here() else 0   # 3.6: la franja de exportar, abajo
-        self.export_strip.setVisible(bool(xs))
+        self.export_strip.setHidden(not xs)
         if xs:
             self.export_strip.setGeometry(lw, H - xs, Wv, xs)
         H -= xs
@@ -3363,11 +3365,13 @@ class PlayerWindow(QMainWindow):
             return
         if not clip.get("range"):
             key = self._draw_key()
-            if key is not None:
-                cur = self.doc.drawings.get(key)
-                d = items[0][1]
-                trace("pegar: modo dibujo, un dibujo", self._where())
-                self._set_drawing(key, cur.junto_con(d) if cur else d)
+            if key is None:
+                self.draw_warning("pegar: no hay cuadro")
+                return
+            cur = self.doc.drawings.get(key)
+            d = items[0][1]
+            trace("pegar: modo dibujo, un dibujo", self._where())
+            self._set_drawing(key, cur.junto_con(d) if cur else d)
             return
         k0 = self.doc.global_frame(self.position())
         total = self.doc.total_frames()
@@ -3387,12 +3391,15 @@ class PlayerWindow(QMainWindow):
         if n:
             self.doc.change_drawings(drw)
             self._after_drawing_change()
+        else:
+            self.draw_warning("pegar: los dibujos caen después del final")
 
     def undo(self):
         self.notes.flush()
         before = self._seg_sig()
         ok = self.doc.undo()
-        trace("deshacer:", "modo dibujo" if self.draw_mode else "modo video", "listo" if ok else "(nada que deshacer)",
+        trace("deshacer:", "modo dibujo" if self.draw_mode else "modo video", self._sel_text(),
+              "listo" if ok else "(nada que deshacer)",
               self._where() if not self.doc.empty else "")
         if ok:
             self._after_history(before)
@@ -3401,7 +3408,8 @@ class PlayerWindow(QMainWindow):
         self.notes.flush()
         before = self._seg_sig()
         ok = self.doc.redo()
-        trace("rehacer:", "modo dibujo" if self.draw_mode else "modo video", "listo" if ok else "(nada que rehacer)",
+        trace("rehacer:", "modo dibujo" if self.draw_mode else "modo video", self._sel_text(),
+              "listo" if ok else "(nada que rehacer)",
               self._where() if not self.doc.empty else "")
         if ok:
             self._after_history(before)
@@ -3675,7 +3683,9 @@ class PlayerWindow(QMainWindow):
                                      "fit": self.doc.fit, "no_ask": self.doc.no_ask,
                                      "canvas": list(self.doc.canvas) if self.doc.canvas else None,
                                      "corners": self.doc.corners, "modified": self.doc.modified,
-                                     "firu_mkv": self.doc.firu_mkv})
+                                     "firu_mkv": self.doc.firu_mkv,
+                                     "crop": list(self.doc.crop) if self.doc.crop else None,       # 3.6
+                                     "audio_delay": self.doc.audio_delay})
         except OSError as e:
             print("[recuperación]", e, file=sys.stderr)
 
@@ -3768,6 +3778,8 @@ class PlayerWindow(QMainWindow):
         if n:
             self.doc.change_drawings(drw)
             self._after_drawing_change()
+        else:
+            self.draw_warning("pegar: los dibujos caen después del final")
         msg = tr("Importé {n} dibujos.", n=n)
         if dropped:
             msg += "\n" + tr("{n} quedaban después del final de este video y no se importaron.", n=dropped)
@@ -3836,8 +3848,10 @@ class PlayerWindow(QMainWindow):
         # 3.5: todo en cuadros del video exportado (con otros cps, dos dibujos pueden caer en el mismo: se componen)
         pieces, notes, note_lens, starts = overlay_pieces(out_spans(self.doc.drawing_spans(), kmap, total_out))
         pngs, lens = {}, {}
+        from edicion import uniq
+        tag = uniq()                           # 3.6: cada exportación con sus propios PNG (la fila no los pisa)
         for a, b, ds in pieces:
-            p = os.path.join(tmp, f"dibujo_{id(self)}_{a}.png")
+            p = os.path.join(tmp, f"dibujo_{tag}_{a}.png")
             render_stack(ds, W, H).save(p)
             pngs[a] = p
             lens[a] = b - a
@@ -4042,7 +4056,7 @@ class PlayerWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, _("No encontré ffmpeg. Tiene que estar en la misma carpeta que el "
                                                 "programa."))
             return False
-        from edicion import movie_fps, output_frame_map, temp_dir, MKV_EDIT_OPTS, mkv_copy_args
+        from edicion import movie_fps, output_frame_map, temp_dir, MKV_EDIT_OPTS, mkv_copy_args, uniq
         apply_note_frames()
         plain = plain_movie(self.doc)
         spans = self.doc.drawing_spans()
@@ -4059,7 +4073,7 @@ class PlayerWindow(QMainWindow):
         tmp = str(p.with_name(f".{p.stem}.firutmp.mkv"))
         try:
             W, H = self.doc.frame_size()
-            attach = os.path.join(temp_dir(), f"guardar_{id(self)}.firudibujos")   # siempre (aunque no haya dibujos)
+            attach = os.path.join(temp_dir(), f"guardar_{uniq()}.firudibujos")   # siempre (aunque no haya dibujos)
             base = Path(self.doc.file or out)
             DB.exportar(attach, items, {"nombre": base.name, "ancho": W, "alto": H, "cps": float(fps),
                                         "cuadros": self.doc.total_frames()})
@@ -4127,7 +4141,8 @@ class PlayerWindow(QMainWindow):
         def failed():
             self._after_save = None
 
-        run_export(self, ffmpeg, args, self.doc.duration, tmp, done, success_message=False, on_fail=failed)
+        run_export(self, ffmpeg, args, self.doc.duration, tmp, done, success_message=False, on_fail=failed,
+                   modal=True)                  # 3.6: guardar bloquea la ventana (al terminar se recarga el archivo)
         return "async"
 
     def _release_files(self):
@@ -4200,7 +4215,7 @@ class PlayerWindow(QMainWindow):
             self.player.pause = True
 
         self._run_export(preset, tmp, on_success=done, success_message=False,
-                         sound={"delay": self.doc.audio_delay})        # 3.6: el desfase queda aplicado
+                         sound={"delay": self.doc.audio_delay}, modal=True)   # 3.6: el desfase queda aplicado
 
     # ================================================================ exportar
     def _export_sound_choice(self, opts: dict) -> dict | None:
@@ -4371,7 +4386,7 @@ class PlayerWindow(QMainWindow):
         run_export(self, ffmpeg, args, self.doc.duration, out, done, success_message=False)
 
     def _run_export(self, preset: str, out: str, on_success=None, success_message=True, overlay_choice=None,
-                    sound: dict | None = None):
+                    sound: dict | None = None, modal: bool = False):
         apply_note_frames()
         ffmpeg = find_tool("ffmpeg")
         if not ffmpeg:
@@ -4394,27 +4409,26 @@ class PlayerWindow(QMainWindow):
             self._write_notes_file(out, overlay)
             if on_success:
                 on_success()
-        run_export(self, ffmpeg, args, self.doc.duration, out, ok, success_message)
+        run_export(self, ffmpeg, args, self.doc.duration, out, ok, success_message, modal=modal)
 
     # ===================================================================== UI
     # --- 3.6: exportar en segundo plano ---
     def _exporting_here(self) -> bool:
-        j = EXPORTS.running
-        return j is not None and j.window is self
+        return EXPORTS.active_of(self) is not None
 
     def _export_changed(self):
         try:
             here = self._exporting_here()
         except RuntimeError:
             return
-        j = EXPORTS.running
+        j = EXPORTS.active_of(self)
         if here:
             self.export_strip.setValue(int(j.fraction * 1000))
             self.export_strip.setToolTip(EXPORTS.status(self))
-        self.export_strip.set_running(here and self.export_strip.isVisible())
-        if here != self.export_strip.isVisible():
-            self._layout_stage()
-            self.export_strip.set_running(here)
+        shown = not self.export_strip.isHidden()
+        if here != shown:
+            self._layout_stage()             # (pone o saca la franja; en una ventana escondida no se ve igual)
+        self.export_strip.set_running(here and self.isVisible())
         self._update_title()
 
     def _export_finished(self, job, ok):
@@ -4427,8 +4441,6 @@ class PlayerWindow(QMainWindow):
             return
         trace("exportar: terminó; cierro la ventana que estaba escondida", self._where() if not self.doc.empty else "")
         self.close()
-        if not EXPORTS.busy() and not any(w.isVisible() for w in WINDOWS):
-            QApplication.quit()
 
     def _update_title(self):
         if self.doc.edit_path:
@@ -4445,8 +4457,10 @@ class PlayerWindow(QMainWindow):
         self.setWindowModified(self.doc.modified and not self.doc.empty)
         self.lbl_title.setText((f"{exp}  ·  " if exp else "") + name
                                + (" •" if self.doc.modified and not self.doc.empty else ""))
-        if self.doc.drawings and self.doc.drawings_dirty and hasattr(self, "rec_timer"):
-            self.rec_timer.start()          # también los cortes hechos después del último dibujo
+        if self.doc.drawings and self.doc.drawings_dirty and hasattr(self, "rec_timer") \
+                and not self.rec_timer.isActive():
+            self.rec_timer.start()          # también los cortes hechos después del último dibujo (3.6: sin reiniciarlo:
+                                            # el avance de una exportación llama acá cada medio segundo)
         self.a_undo.setEnabled(bool(self.doc.undo_stack))
         self.a_redo.setEnabled(bool(self.doc.redo_stack))
 
@@ -4698,29 +4712,36 @@ class PlayerWindow(QMainWindow):
         return False            # Tab es el atajo del modo dibujo, no «pasar al botón siguiente»
 
     def closeEvent(self, e):
-        if not self._close_after_export and not self._confirm_discard(after=self.close):
+        mine = EXPORTS.jobs_of(self)               # 3.6: todavía exporta algo de esta ventana
+        if mine and self._close_after_export:
+            self.hide()
             e.ignore()
             return
-        mine = EXPORTS.jobs_of(self)               # 3.6: todavía exporta algo de esta ventana
-        if mine:
-            if self._close_after_export:
-                self.hide()
-                e.ignore()
-                return
-            choice = ask_keep_or_cancel(self, mine[0] if EXPORTS.running not in mine else EXPORTS.running)
+        choice = None
+        if mine:                                   # primero qué hacer con la exportación; después, lo sin guardar
+            choice = ask_keep_or_cancel(self, EXPORTS.running if EXPORTS.running in mine else mine[0])
             trace("cerrar mientras exporta:", choice or "volver", self._where() if not self.doc.empty else "")
             if choice is None:
                 e.ignore()
                 return
-            if choice == "seguir":
-                self._close_after_export = True
+        if not self._close_after_export and not self._confirm_discard(after=self.close):
+            e.ignore()
+            return
+        mine = EXPORTS.jobs_of(self)               # (pudo terminar mientras se preguntaba)
+        if mine and choice == "seguir":
+            self._close_after_export = True
+            if EXPORTS.running in mine:
                 EXPORTS.send_to_background()
-                self.hide()
-                EXPORTS._refresh()               # (el ícono junto al reloj si no queda ninguna a la vista)
-                e.ignore()
-                return
-            for j in list(mine):
-                EXPORTS.cancel(j)
+            try:
+                self.player.pause = True           # escondida no tiene que sonar
+            except Exception:
+                pass
+            self.hide()
+            EXPORTS._refresh()                     # (el ícono junto al reloj si no queda ninguna a la vista)
+            e.ignore()
+            return
+        for j in list(mine):
+            EXPORTS.cancel(j)
         QApplication.instance().removeEventFilter(self)
         for sig, slot in ((EXPORTS.changed, self._export_changed), (EXPORTS.finished, self._export_finished)):
             try:
@@ -4750,6 +4771,7 @@ class PlayerWindow(QMainWindow):
             WINDOWS.remove(self)
         refresh_audio_focus()
         super().closeEvent(e)
+        QTimer.singleShot(0, maybe_quit)
 
 
 LICENSES = [   # (nombre, para qué, licencia, sitio)
@@ -5875,6 +5897,28 @@ def apply_theme():
 LAST_ACTIVE: "PlayerWindow | None" = None     # la ventana donde se estaba trabajando (referencia del super play)
 
 
+def quit_all():
+    """Archivo → Salir: cerrar todas las ventanas (3.6: aunque una se quede escondida terminando de exportar; con
+    closeAllWindows Qt cortaba ahí)."""
+    for w in list(WINDOWS):
+        if w.isVisible():
+            w.close()
+    maybe_quit()
+
+
+def maybe_quit():
+    """3.6: el programa se cierra cuando no queda ninguna ventana a la vista ni nada exportándose (Qt ya no se cierra
+    solo con la última ventana: una puede estar escondida terminando de exportar)."""
+    app = QApplication.instance()
+    if app is None or app.quitOnLastWindowClosed():
+        return
+    if not EXPORTS.busy_all() and not any(w.isVisible() for w in WINDOWS):
+        trace("no queda ninguna ventana ni exportación: salgo")
+        for w in list(WINDOWS):                    # las escondidas que quedaran
+            w.close()
+        app.quit()
+
+
 EQ_DLG: "sonido.EqDialog | None" = None
 
 
@@ -5899,7 +5943,8 @@ def show_eq_dialog():
     """3.6: Sonido → Ecualizador y desfase… (una sola ventanita para todas las ventanas, queda abierta)."""
     global EQ_DLG
     if EQ_DLG is None:
-        EQ_DLG = sonido.EqDialog(eq_clean(pref("eq")), int(pref("audio_delay", 0) or 0), _eq_window())
+        EQ_DLG = sonido.EqDialog(eq_clean(pref("eq")), int(pref("audio_delay", 0) or 0), None)   # (sin padre: no
+        EQ_DLG.setWindowIcon(QIcon(str(window_icon_path())))                    # muere con la ventana que la abrió)
         EQ_DLG.eq_changed.connect(_eq_set)
         EQ_DLG.general_delay_changed.connect(_eq_general_delay)
         EQ_DLG.file_delay_changed.connect(_eq_file_delay)
@@ -5963,7 +6008,7 @@ def play_all_windows():
     Sólo se hace saltar a las ventanas que no están ya en ese cuadro (cada salto vacía el audio: menos saltos,
     menos riesgo). Con la instancia única anda también con videos abiertos uno por uno desde Windows."""
     sync_stop("(Ctrl+Enter)")
-    wins = [w for w in WINDOWS if not w.doc.empty]
+    wins = [w for w in WINDOWS if not w.doc.empty and w.isVisible()]   # (3.6: no las escondidas exportando)
     if not wins:
         return
     act = QApplication.activeWindow()
@@ -6441,9 +6486,16 @@ def restore_recovery(path: str) -> "PlayerWindow | None":
     cv = data.get("canvas")
     doc.canvas = (int(cv[0]), int(cv[1])) if cv and len(cv) == 2 else None
     doc.corners = data.get("corners") if data.get("corners") in ("negro", "llenar") else None
+    cr = data.get("crop")                              # 3.6
+    doc.crop = tuple(int(v) for v in cr) if cr and len(cr) == 4 else None
+    try:
+        doc.audio_delay = sonido.clamp_delay(int(data.get("audio_delay") or 0))
+    except (TypeError, ValueError):
+        doc.audio_delay = 0
     doc.modified = bool(data.get("modified", doc.file is None and doc.edit_path is None))
     same = next((x for x in WINDOWS if not x.doc.empty and not x.doc.drawings and _same_movie(x.doc, doc)
-                 and not x.doc.has_transforms() and not doc.has_transforms()), None)
+                 and not x.doc.has_transforms() and not doc.has_transforms()
+                 and not x.doc.crop and not doc.crop), None)
     if same is not None:                # el mismo video ya está abierto: los dibujos van ahí, sin ventana nueva
         umap = {a.uid: b.uid for a, b in zip(doc.segments, same.doc.segments)}
         same.doc.change_drawings({(umap.get(u, u), n): d for (u, n), d in doc.drawings.items()})
@@ -6628,6 +6680,8 @@ def main():
     app.setApplicationVersion(APP_VERSION)
     app.setWindowIcon(QIcon(str(window_icon_path())))
     _exportar.ICON_PATH = window_icon_path()
+    app.setQuitOnLastWindowClosed(False)        # 3.6: ver maybe_quit (una ventana puede seguir exportando escondida)
+    _exportar.ON_ALL_DONE = maybe_quit
     app.setStyle(AppStyle("Fusion"))
     WA.cleanup_old()
     app.aboutToQuit.connect(WA.cleanup)       # la carpeta temporal de WhatsApp se borra al cerrar

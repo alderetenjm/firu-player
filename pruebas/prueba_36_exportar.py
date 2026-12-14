@@ -87,6 +87,8 @@ def script():
     check("CA-E1 la otra ventana no muestra la franja", not w2.export_strip.isVisible())
     check("CA-E1 la segunda exportación espera en fila", starts["dos_en_fila"] == 1 and X.EXPORTS.waiting
           and X.EXPORTS.waiting[0].out == out2)
+    check("revisión: la ventanita tiene «Seguir en segundo plano» al lado de «Cancelar»",
+          dlg.b_bg is not None and dlg.b_bg.isVisible() and dlg.b_bg.text() == "Seguir en segundo plano")
     f0 = dlg.dog.frame
     s0 = w.export_strip.frame
     yield 1000
@@ -101,6 +103,12 @@ def script():
     check("CA-E1 cerrar el progreso pregunta y «Seguir en segundo plano» la esconde y sigue exportando",
           ASKED and "Todavía se está exportando" in ASKED[0] and not dlg.isVisible() and X.EXPORTS.running is j1
           and not j1.canceled, str(ASKED))
+    yield from wait(lambda: X.EXPORTS.running is not None and X.EXPORTS.running.out == out2, 90000)
+    yield 300
+    j2 = X.EXPORTS.running
+    check("revisión: en segundo plano la que sigue en la fila no abre la ventanita", j2.dlg is None)
+    from edicion import uniq
+    check("revisión: los archivos temporales llevan un número distinto cada vez", uniq() != uniq())
     yield from wait(lambda: len(order) >= 2, 90000)
     yield 500
     check("CA-E1 las dos terminan, una atrás de la otra", [o[0] for o in order] == ["uno.mov", "dos.mov"]
@@ -112,6 +120,21 @@ def script():
     check("CA-A5 exportado en modo dibujo: sin el borde rojo (el borde es igual al original)",
           all(a and b and max(abs(u - v) for u, v in zip(a, b)) < 40 for a, b in got), str(got))
     w.set_draw_mode(False)
+    # guardar (.mkv / sobrescribir) no espera la fila y bloquea su ventana
+    out5 = os.path.join(TMP, "guardar.mov")
+    order.clear()
+    w._run_export("prores", out5, success_message=False, modal=True)
+    j5 = X.EXPORTS.saving[0] if X.EXPORTS.saving else None
+    yield 300
+    check("revisión: guardar corre aparte de la fila y su ventanita bloquea la ventana",
+          j5 is not None and X.EXPORTS.running is None and j5.dlg is not None
+          and j5.dlg.windowModality() == Qt.WindowModal and j5.dlg.b_bg is None and w._exporting_here(),
+          f"{j5} {X.EXPORTS.running} {j5 and j5.dlg} {j5 and j5.dlg and j5.dlg.windowModality()} {w._exporting_here()}")
+    j5.dlg.close()                           # la X no pregunta ni cancela
+    yield 200
+    check("revisión: en guardar, la X no corta", not j5.canceled and j5.dlg is not None and not ASKED[1:])
+    yield from wait(lambda: order, 90000)
+    check("revisión: guardar termina bien", order and order[0][1] and os.path.getsize(out5) > 0, str(order))
     # cancelar desde la pregunta: corta y borra el archivo a medias
     out3 = os.path.join(TMP, "tres.mov")
     order.clear()

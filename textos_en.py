@@ -814,4 +814,7 @@ EN.update({
     'Pop': 'Pop',
     'Clásica': 'Classical',
     'Auriculares': 'Headphones',
+    "Guardando {p} %": "Saving {p} %",
+    "Guardando — {a0}": "Saving — {a0}",
+    "Seguir en segundo plano": "Keep going in the background",
 })
