@@ -432,6 +432,7 @@ class Doc:
         self.fit: str | None = None         # qué hacer con tramos de otro tamaño (None: lo de Preferencias)
         self.corners: str | None = None     # 3.0: esquinas con ángulo libre: "negro" | "llenar" (None: sin elegir todavía)
         self.canvas: tuple[int, int] | None = None   # 3.0: tamaño fijado de la película (None: el del primer tramo, ya girado)
+        self.audio_delay = 0                # 3.6: desfase del audio de este archivo, en ms (+ = el audio más tarde)
 
     # --- básicos ---
     @property
@@ -915,6 +916,8 @@ class Doc:
             data["no_preguntar"] = self.no_ask
         if self.fit:
             data["tamaño"] = self.fit
+        if self.audio_delay:
+            data["desfase_audio"] = int(self.audio_delay)        # 3.6
         for s in self.segments:
             d = asdict(s)
             d.pop("uid", None)
@@ -951,7 +954,7 @@ class Doc:
     @classmethod
     def load_edit(cls, path: str) -> tuple["Doc", list[str]]:
         data = json.loads(Path(path).read_text("utf-8"))
-        if int(data.get("version", 1) or 1) > 5:
+        if int(data.get("version", 1) or 1) > 6:
             raise ProbeError(_("Esta edición es de una versión más nueva de FiruPlayer."))
         base = Path(path).resolve().parent
         doc, missing = cls(), []
@@ -983,6 +986,10 @@ class Doc:
         doc.no_ask = dict(na) if isinstance(na, dict) else {}
         fit = data.get("tamaño")
         doc.fit = fit if fit in FIT_MODES else None
+        try:                                # 3.6: desfase del audio (ms)
+            doc.audio_delay = max(-5000, min(5000, int(data.get("desfase_audio", 0) or 0)))
+        except (TypeError, ValueError):
+            doc.audio_delay = 0
         for p in doc.sources():
             doc.refresh_source(p)    # releer: si los originales cambiaron, la edición se actualiza
         if data.get("dibujos"):     # 3.2
@@ -1082,10 +1089,11 @@ def preset_for_overwrite(path: str) -> str | None:
     return None
 
 
-def export_args(doc: Doc, preset: str, out: str, fit: str = "encajar", overlay: dict | None = None) -> list[str]:
+def export_args(doc: Doc, preset: str, out: str, fit: str = "encajar", overlay: dict | None = None,
+                sound: dict | None = None) -> list[str]:
     """Exportar con uno de los atajos (WhatsApp, Instagram, H.264, ProRes)."""
     from formatos import PRESET_OPTS
-    return export_args_opts(doc, PRESET_OPTS[preset], out, fit, overlay)
+    return export_args_opts(doc, PRESET_OPTS[preset], out, fit, overlay, sound)
 
 
 def sequence_pattern(out: str) -> str:
@@ -1303,8 +1311,8 @@ def is_firu_mkv(path: str) -> bool:
 def plain_movie(doc: Doc) -> bool:
     """¿La película es un solo video entero, sin cortes, giros ni lienzo? Entonces se guarda en .mkv copiando el
     video tal cual (sin recomprimir) y no hace falta preguntar el formato (3.2)."""
-    if len(doc.segments) != 1 or doc.canvas:
-        return False
+    if len(doc.segments) != 1 or doc.canvas or doc.audio_delay or getattr(doc, "crop", None):
+        return False                     # 3.6: con desfase o recorte hay que volver a comprimir
     s = doc.segments[0]
     return bool(s.whole and not s.image and not s.rot and not s.flip)
 
@@ -1371,14 +1379,16 @@ def _chapters_input(args: list, marks: list, notes: dict, total: int, fps: Fract
     return idx
 
 
-def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overlay: dict | None = None) -> list[str]:
+def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overlay: dict | None = None,
+                     sound: dict | None = None) -> list[str]:
     """Argumentos de FFmpeg para exportar la película con cualquier formato (ver formatos.py).
     fit: qué hacer con los tramos de otro tamaño (ver fit_filter).
     overlay: dibujos pegados encima (2.0): {"pngs": {cuadro global: png W×H}, "blank": png transparente W×H,
     "notes": {cuadro global: texto}, "notes_mode": "no" | "subtitulos" | "archivo"}. 3.5: "lens": {cuadro global:
     cuántos cuadros se ve ese png} (sin "lens", un cuadro), "starts": cuadros donde empieza cada dibujo (capítulos),
     "note_lens": {cuadro global de la nota: cuadros que dura su dibujo}.
-    3.2: "burn": False no pega los dibujos (guardar .mkv); "attach": ruta del .firudibujos que va adentro del .mkv."""
+    3.2: "burn": False no pega los dibujos (guardar .mkv); "attach": ruta del .firudibujos que va adentro del .mkv.
+    3.6: sound = {"volume": %, "eq": filtros, "delay": ms} (ver sonido.audio_filters); el largo no cambia."""
     from formatos import VCODECS, audio_args, size_filter, video_args
 
     c = opts["container"]
@@ -1430,6 +1440,14 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
     nv, na = (0 if audio_only else 1), (1 if want_audio else 0)
     chains.append("".join(labels) + f"concat=n={len(inputs)}:v={nv}:a={na}"
                   + ("[vc]" if nv else "") + ("[ac]" if na else ""))
+    asrc = "[ac]"
+    if want_audio:                           # 3.6: desfase, ecualizador y volumen; el largo queda igual
+        from sonido import audio_filters
+        af = audio_filters(sound)
+        if af:
+            total_s = sum(x[1] for x in inputs) / float(fps)
+            chains.append("[ac]" + ",".join(af) + f",apad,atrim=duration={total_s:.6f}[as]")
+            asrc = "[as]"
     vsrc = "[vc]"
     sub_idx = chap_idx = None
     if overlay and overlay.get("pngs") and not audio_only:
@@ -1522,7 +1540,7 @@ def export_args_opts(doc: Doc, opts: dict, out: str, fit: str = "encajar", overl
     if not audio_only:
         args += ["-map", "[vout]"] + venc
     if want_audio:
-        args += ["-map", "[ac]"] + audio_args(opts)
+        args += ["-map", asrc] + audio_args(opts)
     if sub_idx is not None:
         args += ["-map", f"{sub_idx}:s", "-c:s", "srt" if c == "mkv" else "mov_text"]
     if chap_idx is not None:

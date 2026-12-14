@@ -91,6 +91,8 @@ from iconos import icon
 from miniaturas import HOVER, PREFETCH, THUMB_W, ThumbnailWorker
 import dibujos as DB
 from dibujos import Dibujo
+import sonido  # noqa: E402  (3.6)
+from sonido import VolumeSlider, eq_clean, eq_filter, mpv_af  # noqa: E402
 from dibujo_vista import COLORS, DrawLayer, DrawWarnBar, NotesPanel, ToolPalette, render_image, render_stack
 from edicion import (EDIT_EXT, EDIT_EXTS, EPS, FIT_MODES, IMAGE_EXTS, PRESETS, SHORT, export_args_opts, sequence_pattern, Doc,
                      ProbeError, Segment, cleanup_temp, compose_transform, export_args, find_tool, image_segment, is_image, natural_key,
@@ -279,7 +281,7 @@ class AppStyle(QProxyStyle):
 
 
 def info(parent, text: str):
-    QMessageBox.information(parent, APP_NAME, text)
+    QMessageBox.information(parent if parent is not None and parent.isVisible() else None, APP_NAME, text)
 
 
 class AskDialog(QDialog):
@@ -292,7 +294,7 @@ class AskDialog(QDialog):
 
     def __init__(self, parent, text: str, options: list[tuple[str, str]], *, detail: str = "",
                  pref_tab: str | None = None, doc_option: bool = False, numbers: list[dict] | None = None,
-                 cancel: bool = True):
+                 cancel: bool = True, cancel_label: str | None = None):
         super().__init__(parent)
         self.setWindowTitle(APP_NAME)
         self.choice: str | None = None
@@ -338,7 +340,7 @@ class AskDialog(QDialog):
         row = QHBoxLayout()
         row.addStretch()
         if cancel:
-            c = QPushButton(_("Cancelar"))
+            c = QPushButton(cancel_label or _("Cancelar"))
             c.clicked.connect(self.reject)
             row.addWidget(c)
         for i, (key, label) in enumerate(options):
@@ -871,8 +873,8 @@ class VolumePopup(QFrame):
         self.setMouseTracking(True)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 8, 6, 8)
-        self.slider = QSlider(Qt.Vertical, objectName="vol")
-        self.slider.setRange(0, 100)
+        self.slider = VolumeSlider(Qt.Vertical, objectName="vol")      # 3.6: verde hasta 100, naranja arriba
+        self.slider.setRange(0, int(pref("vol_max", 150) or 150))
         self.slider.setFixedHeight(96)
         self.slider.setFocusPolicy(Qt.NoFocus)
         lay.addWidget(self.slider, 0, Qt.AlignHCenter)
@@ -1343,6 +1345,11 @@ class PlayerWindow(QMainWindow):
         self.notes.hide()
         self.warn_bar = DrawWarnBar(self.stage)          # 3.6: «Estás en modo dibujo»
         self.warn_bar.never_again.connect(self._warn_never)
+        self.export_strip = DogRunner(self.stage, 22)   # 3.6: el avance de la exportación, abajo
+        self.export_strip.hide()
+        self._close_after_export = False
+        EXPORTS.changed.connect(self._export_changed)
+        EXPORTS.finished.connect(self._export_finished)
         self.draw_timer = QTimer(self, interval=0, singleShot=True, timeout=self._refresh_draw_ui)
         self.rec_timer = QTimer(self, interval=1000, singleShot=True, timeout=self._write_recovery)
         self.rec_path = None
@@ -1378,8 +1385,10 @@ class PlayerWindow(QMainWindow):
 
         self._build_menus()
         self._bar_icons()
+        self._apply_vol_max()
         self.vol.setValue(int(pref("volume", 100)))
         self.set_volume(self.vol.value())          # (si es 0, setValue no avisa)
+        self._apply_audio()
         self._apply_mute(bool(pref("mute", False)))
         self._size_time_button()
         self.setMinimumWidth(MIN_W)
@@ -1545,6 +1554,8 @@ class PlayerWindow(QMainWindow):
         self.a_mute = self._act(m, "Silenciar", self.toggle_mute, "M", checkable=True, sid="silenciar")
         self._act(m, "Subir volumen", lambda: self.vol.setValue(self.vol.value() + 10), "Up", sid="vol_mas")
         self._act(m, "Bajar volumen", lambda: self.vol.setValue(self.vol.value() - 10), "Down", sid="vol_menos")
+        m.addSeparator()
+        self._act(m, "Ecualizador y desfase…", show_eq_dialog, sid="ecualizador")
 
         # Ayuda
         m = self._menu(mb, "A&yuda")
@@ -2146,6 +2157,7 @@ class PlayerWindow(QMainWindow):
         if play is not None:
             self.player.pause = not play
         self._apply_video_filters()
+        self._apply_audio()
         if THUMBS is not None:
             THUMBS.new_generation()
             self.prefetch_timer.start()
@@ -2287,6 +2299,37 @@ class PlayerWindow(QMainWindow):
         self.speed_actions.actions()[i].setChecked(True)
 
     # --- volumen ---
+    def _apply_vol_max(self):
+        """3.6: el tope del volumen (Preferencias → Sonido: 150 %, 200 % o 300 %)."""
+        top = int(pref("vol_max", 150) or 150)
+        top = top if top in sonido.VOL_MAX_CHOICES else 150
+        for p in (self.player, self.scrub_player):
+            try:
+                p["volume-max"] = top
+            except Exception:
+                pass
+        self.vol.setRange(0, top)
+
+    def audio_delay_ms(self) -> int:
+        """3.6: el desfase que suena: el general más el de este archivo."""
+        return sonido.clamp_delay(int(pref("audio_delay", 0) or 0) + int(self.doc.audio_delay or 0))
+
+    def _apply_audio(self):
+        """3.6: el ecualizador (uno para todas las ventanas) y el desfase, en mpv. El reproductor del arrastre no
+        lleva desfase de mpv: toca desde t − desfase (ver _audio_preview)."""
+        af = mpv_af(pref("eq"))
+        if af != getattr(self, "_af_set", ""):
+            for p in (self.player, self.scrub_player):
+                try:
+                    p["af"] = af
+                except Exception as e:
+                    trace("sonido: no pude poner el ecualizador", repr(e))
+            self._af_set = af
+        try:
+            self.player["audio-delay"] = self.audio_delay_ms() / 1000.0
+        except Exception as e:
+            trace("sonido: no pude poner el desfase", repr(e))
+
     def set_volume(self, v: int):
         for p in (self.player, self.scrub_player):
             try:
@@ -2410,6 +2453,11 @@ class PlayerWindow(QMainWindow):
         Wv = max(1, W - pw - lw)                # el panel de notas ocupa su franja (también en pantalla completa)
         self._fit_bar(Wv - (20 if floating else 0))
         th, bh = self.top.sizeHint().height(), self.bar.sizeHint().height()
+        xs = self.export_strip.height() if self._exporting_here() else 0   # 3.6: la franja de exportar, abajo
+        self.export_strip.setVisible(bool(xs))
+        if xs:
+            self.export_strip.setGeometry(lw, H - xs, Wv, xs)
+        H -= xs
         if floating:
             self.video.setGeometry(lw, 0, Wv, H)
             self.top.setGeometry(0, 0, W, th)
@@ -2438,6 +2486,8 @@ class PlayerWindow(QMainWindow):
             self.pal_strip.raise_()
         self.top.raise_()
         self.bar.raise_()
+        if xs:
+            self.export_strip.raise_()
         self._place_tabs()
         self.thumb.raise_()
         self.b_pin.setChecked(self._pinned)
@@ -2889,6 +2939,7 @@ class PlayerWindow(QMainWindow):
 
     def _audio_preview(self, t: float):
         L = self._chunk_len()
+        t -= self.audio_delay_ms() / 1000.0                    # 3.6: con desfase, el audio que suena en ese cuadro
         start = max(0.0, t + 0.5 / self._fps() - L / 2)       # centrado en el cuadro
         self.audio_target = (start, start + L)
         if not self.audio_timer.isActive():
@@ -3963,7 +4014,8 @@ class PlayerWindow(QMainWindow):
                 _pieces, gnotes, gnlens, starts = overlay_pieces(ospans)
                 ov = {"pngs": {a: None for a in starts}, "starts": starts, "burn": False, "out": True,
                       "notes": gnotes, "note_lens": gnlens, "notes_mode": "subtitulos", "attach": attach}
-                args = ["-nostdin"] + export_args_opts(self.doc, dict(MKV_EDIT_OPTS), tmp, self.fit_mode(), ov)
+                args = ["-nostdin"] + export_args_opts(self.doc, dict(MKV_EDIT_OPTS), tmp, self.fit_mode(), ov,
+                                                       {"delay": self.doc.audio_delay})   # 3.6: queda aplicado
         except (OSError, ProbeError, ValueError) as e:
             QMessageBox.warning(self, APP_NAME, tr('No pude guardar:\n\n{a0}', a0=e))
             return False
@@ -4092,9 +4144,37 @@ class PlayerWindow(QMainWindow):
             self._apply_loop()
             self.player.pause = True
 
-        self._run_export(preset, tmp, on_success=done, success_message=False)
+        self._run_export(preset, tmp, on_success=done, success_message=False,
+                         sound={"delay": self.doc.audio_delay})        # 3.6: el desfase queda aplicado
 
     # ================================================================ exportar
+    def _export_sound_choice(self, opts: dict) -> dict | None:
+        """3.6: si el video exportado lleva audio y hay volumen arriba de 100 %, ecualizador o desfase de este
+        archivo, preguntar cuáles van (casillas). {} si no hay nada; None si se canceló."""
+        if opts.get("container") in ("gif", "seq") or (opts.get("container") != "audio"
+                                                          and opts.get("acodec", "none") == "none"):
+            return {}
+        try:
+            if not any(probe(sg.path).has_audio for sg in self.doc.segments):
+                return {}
+        except (OSError, ProbeError):
+            return {}
+        vol = int(self.vol.value())
+        eq = eq_clean(pref("eq"))
+        eqf = eq_filter(eq)
+        delay = int(self.doc.audio_delay or 0)
+        r = sonido.ask_export_sound(self, vol, bool(eqf), delay, pref("export_sound") or {})
+        if r is None:
+            trace("exportar: sonido (cancelado)")
+            return None
+        if r and STORE:
+            STORE.data["export_sound"] = {**(pref("export_sound") or {}), **r}
+            STORE.save()
+        sound = {"volume": vol if r.get("volume") else 100, "eq": eqf if r.get("eq") else "",
+                 "delay": delay if r.get("delay") else 0}
+        if r:
+            trace("exportar: sonido", sound)
+        return sound
     def export(self, preset: str):
         if self.doc.empty:
             return
@@ -4112,6 +4192,10 @@ class PlayerWindow(QMainWindow):
         if preset == "whatsapp":
             self.send_whatsapp(choice)
             return
+        from formatos import PRESET_OPTS
+        sound = self._export_sound_choice(PRESET_OPTS[preset])
+        if sound is None:
+            return
         label, ext = PRESETS[preset]
         base = Path(self.doc.edit_path or self.doc.file or str(Path.home() / _("Sin título")))
         default = base.with_name(f"{base.stem}_{preset}{ext}")
@@ -4125,7 +4209,7 @@ class PlayerWindow(QMainWindow):
         if os.path.normcase(os.path.abspath(out)) in {os.path.normcase(s) for s in self.doc.sources()}:
             QMessageBox.warning(self, APP_NAME, _("Elegí otro nombre: ese archivo se usa en esta película."))
             return
-        self._run_export(preset, out, overlay_choice=choice)
+        self._run_export(preset, out, overlay_choice=choice, sound=sound)
 
     def send_whatsapp(self, choice=None):
         """Exportar para WhatsApp a una carpeta temporal y dejarlo listo para mandar (sin preguntar dónde guardar)."""
@@ -4135,6 +4219,10 @@ class PlayerWindow(QMainWindow):
             choice = self._export_drawing_choice()
             if choice is None:
                 return
+        from formatos import PRESET_OPTS
+        sound = self._export_sound_choice(PRESET_OPTS["whatsapp"])
+        if sound is None:
+            return
         base = Path(self.doc.edit_path or self.doc.file or "video")
         out = WA.temp_path_for(base.stem)
         self.player.pause = True
@@ -4156,7 +4244,7 @@ class PlayerWindow(QMainWindow):
             dlg.raise_()
             dlg.activateWindow()
 
-        self._run_export("whatsapp", out, on_success=done, success_message=False, overlay_choice=choice)
+        self._run_export("whatsapp", out, on_success=done, success_message=False, overlay_choice=choice, sound=sound)
 
     def export_custom(self):
         """Archivo → Exportar → Más formatos…: elegir formato, códec, calidad, tamaño, cps y audio."""
@@ -4182,6 +4270,9 @@ class PlayerWindow(QMainWindow):
                 return
         if choice[0]:
             opts = dict(opts, fps="orig")
+        sound = self._export_sound_choice(opts)
+        if sound is None:
+            return
         ext = F.extension(opts)
         base = Path(self.doc.edit_path or self.doc.file or str(Path.home() / _("Sin título")))
         seq = opts["container"] == "seq"
@@ -4207,7 +4298,7 @@ class PlayerWindow(QMainWindow):
             else None
         try:
             apply_note_frames()
-            args = ["-nostdin"] + export_args_opts(self.doc, opts, out, self.fit_mode(), overlay)
+            args = ["-nostdin"] + export_args_opts(self.doc, opts, out, self.fit_mode(), overlay, sound)
         except (OSError, ProbeError, ValueError) as e:
             QMessageBox.warning(self, APP_NAME, tr('No puedo exportar:\n\n{a0}', a0=e))
             return
@@ -4224,7 +4315,8 @@ class PlayerWindow(QMainWindow):
 
         run_export(self, ffmpeg, args, self.doc.duration, out, done, success_message=False)
 
-    def _run_export(self, preset: str, out: str, on_success=None, success_message=True, overlay_choice=None):
+    def _run_export(self, preset: str, out: str, on_success=None, success_message=True, overlay_choice=None,
+                    sound: dict | None = None):
         apply_note_frames()
         ffmpeg = find_tool("ffmpeg")
         if not ffmpeg:
@@ -4238,7 +4330,7 @@ class PlayerWindow(QMainWindow):
             overlay = self._build_overlay(overlay_choice[1], PRESET_OPTS[preset]["container"])
             trace("exportar: imágenes listas", len(overlay.get("pngs", {})) if isinstance(overlay, dict) else "")
         try:
-            args = ["-nostdin"] + export_args(self.doc, preset, out, self.fit_mode(), overlay)
+            args = ["-nostdin"] + export_args(self.doc, preset, out, self.fit_mode(), overlay, sound)
         except (OSError, ProbeError) as e:
             QMessageBox.warning(self, APP_NAME, tr('No puedo exportar:\n\n{a0}', a0=e))
             return
@@ -4250,6 +4342,39 @@ class PlayerWindow(QMainWindow):
         run_export(self, ffmpeg, args, self.doc.duration, out, ok, success_message)
 
     # ===================================================================== UI
+    # --- 3.6: exportar en segundo plano ---
+    def _exporting_here(self) -> bool:
+        j = EXPORTS.running
+        return j is not None and j.window is self
+
+    def _export_changed(self):
+        try:
+            here = self._exporting_here()
+        except RuntimeError:
+            return
+        j = EXPORTS.running
+        if here:
+            self.export_strip.setValue(int(j.fraction * 1000))
+            self.export_strip.setToolTip(EXPORTS.status(self))
+        self.export_strip.set_running(here and self.export_strip.isVisible())
+        if here != self.export_strip.isVisible():
+            self._layout_stage()
+            self.export_strip.set_running(here)
+        self._update_title()
+
+    def _export_finished(self, job, ok):
+        """Si la ventana se escondió para terminar de exportar, se cierra cuando terminan las suyas. Si no queda
+        ninguna ventana a la vista ni nada por exportar, el programa se cierra."""
+        try:
+            if not self._close_after_export or EXPORTS.jobs_of(self):
+                return
+        except RuntimeError:
+            return
+        trace("exportar: terminó; cierro la ventana que estaba escondida", self._where() if not self.doc.empty else "")
+        self.close()
+        if not EXPORTS.busy() and not any(w.isVisible() for w in WINDOWS):
+            QApplication.quit()
+
     def _update_title(self):
         if self.doc.edit_path:
             name = Path(self.doc.edit_path).name
@@ -4259,9 +4384,12 @@ class PlayerWindow(QMainWindow):
             name = _("Sin título")
         else:
             name = APP_NAME
-        self.setWindowTitle(name if name == APP_NAME else f"{name}[*] — {APP_NAME}")
+        exp = EXPORTS.status(self)            # 3.6: «Exportando 42 % · nombre»
+        title = name if name == APP_NAME else f"{name}[*] — {APP_NAME}"
+        self.setWindowTitle(f"{exp}  ·  {title}" if exp else title)
         self.setWindowModified(self.doc.modified and not self.doc.empty)
-        self.lbl_title.setText(name + (" •" if self.doc.modified and not self.doc.empty else ""))
+        self.lbl_title.setText((f"{exp}  ·  " if exp else "") + name
+                               + (" •" if self.doc.modified and not self.doc.empty else ""))
         if self.doc.drawings and self.doc.drawings_dirty and hasattr(self, "rec_timer"):
             self.rec_timer.start()          # también los cortes hechos después del último dibujo
         self.a_undo.setEnabled(bool(self.doc.undo_stack))
@@ -4515,10 +4643,35 @@ class PlayerWindow(QMainWindow):
         return False            # Tab es el atajo del modo dibujo, no «pasar al botón siguiente»
 
     def closeEvent(self, e):
-        if not self._confirm_discard(after=self.close):
+        if not self._close_after_export and not self._confirm_discard(after=self.close):
             e.ignore()
             return
+        mine = EXPORTS.jobs_of(self)               # 3.6: todavía exporta algo de esta ventana
+        if mine:
+            if self._close_after_export:
+                self.hide()
+                e.ignore()
+                return
+            choice = ask_keep_or_cancel(self, mine[0] if EXPORTS.running not in mine else EXPORTS.running)
+            trace("cerrar mientras exporta:", choice or "volver", self._where() if not self.doc.empty else "")
+            if choice is None:
+                e.ignore()
+                return
+            if choice == "seguir":
+                self._close_after_export = True
+                EXPORTS.send_to_background()
+                self.hide()
+                EXPORTS._refresh()               # (el ícono junto al reloj si no queda ninguna a la vista)
+                e.ignore()
+                return
+            for j in list(mine):
+                EXPORTS.cancel(j)
         QApplication.instance().removeEventFilter(self)
+        for sig, slot in ((EXPORTS.changed, self._export_changed), (EXPORTS.finished, self._export_finished)):
+            try:
+                sig.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
         sync_forget(self, "(se cerró)")
         self._set_edge_cursor(Qt.Edges())
         if self.vol_save_timer.isActive() and STORE:
@@ -5348,6 +5501,19 @@ class PrefsDialog(QDialog):
         v2.addLayout(rowc)
         v2.addWidget(h2)
         lay.addWidget(g2)
+        g3 = QGroupBox(_("Volumen"))                 # 3.6
+        v3 = QFormLayout(g3)
+        self.c_volmax = QComboBox()
+        for v in sonido.VOL_MAX_CHOICES:
+            self.c_volmax.addItem(f"{v} %", v)
+        self.c_volmax.setCurrentIndex(max(0, self.c_volmax.findData(int(pref("vol_max", 150) or 150))))
+        v3.addRow(_("Volumen máximo"), self.c_volmax)
+        h3 = QLabel(_("Arriba de 100 % la barrita se pinta de naranja: el sonido puede saturar. El ecualizador y el "
+                      "desfase están en el menú Sonido."))
+        h3.setObjectName("hint")
+        h3.setWordWrap(True)
+        v3.addRow(h3)
+        lay.addWidget(g3)
         lay.addStretch()
         tabs.addTab(snd, _("Sonido"))
 
@@ -5512,6 +5678,9 @@ class PrefsDialog(QDialog):
                 w._draw_state = None
                 if not w.doc.empty:
                     w._refresh_draw_ui()
+            d["vol_max"] = int(self.c_volmax.currentData())
+            for w in WINDOWS:
+                w._apply_vol_max()
             d["draw_mark"] = self.c_drawmark.currentData()
             d["draw_warn"] = self.c_drawwarn.currentData()
             d["rot_size"] = self.c_rotsize.currentData()
@@ -5600,103 +5769,17 @@ HELP_HTML = """
 # ---------------------------------------------------------------------------
 # Exportación con barra de progreso
 # ---------------------------------------------------------------------------
-class _ExportSignals(QObject):
-    progress = Signal(float)          # segundos exportados
-    done = Signal(int, str)           # código de salida, últimas líneas de error
+# 3.6: exportar en segundo plano, en fila, con el perrito (ver exportar.py)
+from exportar import EXPORTS, DogRunner, ask_keep_or_cancel, run_export  # noqa: E402
+import exportar as _exportar  # noqa: E402
 
 
-def run_export(parent: QWidget, ffmpeg: str, args: list[str], duration: float, out: str,
-               on_success=None, success_message=True, on_fail=None):
-    """Corre FFmpeg en un hilo aparte (subprocess) y muestra el progreso con el tiempo que falta."""
-    dlg = QProgressDialog(_("Preparando…"), _("Cancelar"), 0, 1000, parent)
-    dlg.setWindowTitle(tr('Exportando — {a0}', a0=Path(out).name))
-    dlg.setWindowModality(Qt.WindowModal)
-    dlg.setMinimumDuration(0)
-    dlg.setMinimumWidth(380)
-    dlg.setAutoClose(False)
-    dlg.setAutoReset(False)
-    dlg.setValue(0)
-    sig = _ExportSignals(dlg)
-    state = {"canceled": False, "proc": None, "t0": time.monotonic(), "finished": False}
+def _ask_choice(parent, text, options, **kw):
+    d = ask(parent, text, options, **kw)
+    return d.choice if d is not None else None
 
-    def worker():
-        err: list[str] = []
-        try:
-            proc = subprocess.Popen([ffmpeg] + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, creationflags=NO_WINDOW)
-        except OSError as e:
-            sig.done.emit(-1, str(e))
-            return
-        state["proc"] = proc
 
-        def read_err():
-            for raw in proc.stderr:
-                err.append(raw.decode(errors="ignore").rstrip())
-                del err[:-20]
-
-        te = threading.Thread(target=read_err, daemon=True)
-        te.start()
-        for raw in proc.stdout:
-            line = raw.decode(errors="ignore").strip()
-            if line.startswith("out_time_us="):
-                try:
-                    sig.progress.emit(int(line.split("=", 1)[1]) / 1e6)
-                except ValueError:
-                    pass
-        code = proc.wait()
-        te.join(timeout=2)
-        sig.done.emit(code, "\n".join(err[-8:]))
-
-    def on_progress(sec: float):
-        if state["finished"] or not duration:
-            return
-        frac = max(0.0, min(0.999, sec / duration))
-        dlg.setValue(int(frac * 1000))
-        el = time.monotonic() - state["t0"]
-        txt = tr("Exportando… {a0:.1f} %", a0=frac * 100)
-        if frac > 0.02 and el > 2:
-            rest = el / frac - el
-            txt += "   ·   " + (tr("faltan ~{a0} min {a1:02d} s", a0=int(rest // 60), a1=int(rest % 60))
-                                   if rest >= 60 else tr("faltan ~{a0} s", a0=int(rest)))
-        dlg.setLabelText(txt)
-
-    def on_cancel():
-        state["canceled"] = True
-        p = state["proc"]
-        if p and p.poll() is None:
-            p.kill()
-
-    def on_done(code: int, err_text: str):
-        state["finished"] = True
-        trace("exportar: terminó FFmpeg", "cancelado" if state["canceled"] else f"código {code}",
-              f"en {time.monotonic() - state['t0']:.1f} s", Path(out).name,
-              (err_text.strip().splitlines() or [""])[-1] if code not in (0,) and not state["canceled"] else "")
-        try:
-            dlg.canceled.disconnect(on_cancel)   # cerrar el diálogo emite "canceled"
-        except (RuntimeError, TypeError):
-            pass
-        dlg.close()
-        if state["canceled"] or code != 0:
-            try:
-                os.remove(out)
-            except OSError:
-                pass
-            if not state["canceled"]:
-                QMessageBox.warning(parent, APP_NAME, _("Falló la exportación:\n\n") + err_text)
-            if on_fail:
-                on_fail()
-            return
-        if success_message:
-            mb = os.path.getsize(out) / 1e6 if os.path.exists(out) else 0
-            QMessageBox.information(parent, APP_NAME, tr('Listo: {a0}  ({a1:.1f} MB)', a0=Path(out).name, a1=mb))
-        if on_success:
-            on_success()
-
-    sig.progress.connect(on_progress, Qt.QueuedConnection)
-    sig.done.connect(on_done, Qt.QueuedConnection)
-    dlg.canceled.connect(on_cancel)
-    trace("exportar: arranca FFmpeg", Path(out).name, f"({duration:.2f} s de película)")
-    threading.Thread(target=worker, daemon=True, name="exportar").start()
+_exportar.ASK = _ask_choice
 
 
 # ---------------------------------------------------------------------------
@@ -5737,6 +5820,73 @@ def apply_theme():
 LAST_ACTIVE: "PlayerWindow | None" = None     # la ventana donde se estaba trabajando (referencia del super play)
 
 
+EQ_DLG: "sonido.EqDialog | None" = None
+
+
+def _eq_window():
+    w = LAST_ACTIVE if LAST_ACTIVE in WINDOWS else (WINDOWS[-1] if WINDOWS else None)
+    return w
+
+
+def _eq_refresh_file():
+    """La ventanita del ecualizador muestra el desfase del archivo de la ventana activa."""
+    if EQ_DLG is None:
+        return
+    w = _eq_window()
+    if w is None or w.doc.empty:
+        EQ_DLG.set_file(None, 0)
+        return
+    name = Path(w.doc.edit_path or w.doc.file or w.doc.segments[0].path).name
+    EQ_DLG.set_file(name, w.doc.audio_delay)
+
+
+def show_eq_dialog():
+    """3.6: Sonido → Ecualizador y desfase… (una sola ventanita para todas las ventanas, queda abierta)."""
+    global EQ_DLG
+    if EQ_DLG is None:
+        EQ_DLG = sonido.EqDialog(eq_clean(pref("eq")), int(pref("audio_delay", 0) or 0), _eq_window())
+        EQ_DLG.eq_changed.connect(_eq_set)
+        EQ_DLG.general_delay_changed.connect(_eq_general_delay)
+        EQ_DLG.file_delay_changed.connect(_eq_file_delay)
+    _eq_refresh_file()
+    EQ_DLG.show()
+    EQ_DLG.raise_()
+    EQ_DLG.activateWindow()
+    trace("sonido: abro el ecualizador")
+    return EQ_DLG
+
+
+def _eq_set(eq: dict):
+    if STORE:
+        STORE.data["eq"] = eq
+        STORE.save()
+    trace("sonido: ecualizador", "prendido" if eq.get("on") else "apagado", eq_filter(eq) or "(plano)")
+    for w in WINDOWS:
+        w._apply_audio()
+
+
+def _eq_general_delay(ms: int):
+    if STORE:
+        STORE.data["audio_delay"] = sonido.clamp_delay(ms)
+        STORE.save()
+    trace("sonido: desfase general", ms, "ms")
+    for w in WINDOWS:
+        w._apply_audio()
+
+
+def _eq_file_delay(ms: int):
+    w = _eq_window()
+    if w is None or w.doc.empty:
+        return
+    ms = sonido.clamp_delay(ms)
+    if ms != w.doc.audio_delay:
+        w.doc.audio_delay = ms
+        w.doc.modified = True             # se guarda con el archivo (.firuedit; en el .mkv queda aplicado)
+        trace("sonido: desfase del archivo", ms, "ms", w._where())
+        w._update_title()
+        w._apply_audio()
+
+
 def refresh_audio_focus():
     """3.1: el audio sigue a la ventana activa (o vuelven a sonar todas, según Preferencias → Ventana)."""
     global LAST_ACTIVE
@@ -5748,6 +5898,7 @@ def refresh_audio_focus():
             w._apply_mute(on)
         except Exception as e:
             trace("audio: error al cambiar de ventana", repr(e))
+    _eq_refresh_file()
 
 
 def play_all_windows():
@@ -6421,6 +6572,7 @@ def main():
     app.setApplicationDisplayName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
     app.setWindowIcon(QIcon(str(icon_path())))
+    _exportar.ICON_PATH = icon_path()
     app.setStyle(AppStyle("Fusion"))
     WA.cleanup_old()
     app.aboutToQuit.connect(WA.cleanup)       # la carpeta temporal de WhatsApp se borra al cerrar
