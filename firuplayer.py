@@ -91,7 +91,7 @@ from iconos import icon
 from miniaturas import HOVER, PREFETCH, THUMB_W, ThumbnailWorker
 import dibujos as DB
 from dibujos import Dibujo
-from dibujo_vista import COLORS, DrawLayer, NotesPanel, ToolPalette, render_image, render_stack
+from dibujo_vista import COLORS, DrawLayer, DrawWarnBar, NotesPanel, ToolPalette, render_image, render_stack
 from edicion import (EDIT_EXT, EDIT_EXTS, EPS, FIT_MODES, IMAGE_EXTS, PRESETS, SHORT, export_args_opts, sequence_pattern, Doc,
                      ProbeError, Segment, cleanup_temp, compose_transform, export_args, find_tool, image_segment, is_image, natural_key,
                      quarter_turns,
@@ -119,7 +119,7 @@ WINDOWS: list["PlayerWindow"] = []
 THUMBS: "ThumbnailWorker | None" = None
 THUMB_SLOTS = 120
 CLIPBOARD: list[Segment] = []
-DRAW_CLIPBOARD: list = []          # [Dibujo] copiado en modo dibujo
+DRAW_CLIPBOARD: dict = {}          # copiado en modo dibujo (3.6): {"range": tramo o no, "items": [(desplazamiento, Dibujo)]}
 CUT_DRAWINGS: dict = {}            # al copiar o cortar video: dibujos de lo copiado (uid, cuadro) -> Dibujo (3.5)
 
 
@@ -1337,8 +1337,12 @@ class PlayerWindow(QMainWindow):
         self.notes.delete_drawing.connect(self.delete_drawing_current)
         self.notes.frames_changed.connect(set_note_frames)
         self.notes.duration_changed.connect(self._duration_edited)
+        self.notes.toggle_draw.connect(self.toggle_draw_mode)                 # 3.6: Tab en la nota
+        self.notes.draw_keys = lambda: shortcut_keys("modo_dibujo")
         self.notes.set_frames(pref("note_frames", 1))
         self.notes.hide()
+        self.warn_bar = DrawWarnBar(self.stage)          # 3.6: «Estás en modo dibujo»
+        self.warn_bar.never_again.connect(self._warn_never)
         self.draw_timer = QTimer(self, interval=0, singleShot=True, timeout=self._refresh_draw_ui)
         self.rec_timer = QTimer(self, interval=1000, singleShot=True, timeout=self._write_recovery)
         self.rec_path = None
@@ -1735,6 +1739,8 @@ class PlayerWindow(QMainWindow):
     def apply_prefs(self):
         """Atajos, textos y ventana según Preferencias."""
         self.apply_shortcuts()
+        self.layer.mark = pref("draw_mark", "borde")
+        self.layer.update()
         if hasattr(self, "stage") and bool(pref("window_frame", False)) == self._frameless:
             self._apply_frame()
         if hasattr(self, "stage"):
@@ -2937,7 +2943,9 @@ class PlayerWindow(QMainWindow):
     def _where(self) -> str:
         """Dónde está parada la ventana (para la bitácora)."""
         try:
-            return (f"[{os.path.basename(self.doc.segments[0].path) if not self.doc.empty else '—'} "
+            name = (os.path.basename(self.doc.edit_path) if self.doc.edit_path else       # 3.6: el .firuedit
+                    os.path.basename(self.doc.segments[0].path) if not self.doc.empty else '—')
+            return (f"[{name} "
                     f"cuadro {self.doc.global_frame(self.position())}/{self.doc.total_frames()} "
                     f"pausa={self.player.pause} loop={self.loop_on}]")
         except Exception as e:
@@ -3070,41 +3078,113 @@ class PlayerWindow(QMainWindow):
         self._watch_sources()
         self.reload(new_time, play=False)
 
+    def _sel_frames(self) -> tuple[int, int] | None:
+        """El tramo marcado en cuadros globales [ka, kb) (None sin tramo)."""
+        if not self.sel or self.doc.empty:
+            return None
+        ka = sum(sg.frame_count() for sg in self.doc.slice(0.0, self.sel[0]))     # los cortes caen entre cuadros
+        kb = sum(sg.frame_count() for sg in self.doc.slice(0.0, self.sel[1]))
+        return (ka, kb) if kb > ka else None
+
+    def _sel_text(self) -> str:
+        r = self._sel_frames()
+        return f"tramo cuadros {r[0]}–{r[1] - 1}" if r else "sin tramo"
+
+    def _range_drawings(self, ka: int, kb: int) -> list:
+        """3.6: los dibujos que empiezan en [ka, kb): (inicio, clave, dibujo)."""
+        return [(a0, key, d) for a0, _b0, key, d, _iv in self._spans() if ka <= a0 < kb]
+
     def copy(self):
         global CLIPBOARD, DRAW_CLIPBOARD, CUT_DRAWINGS
         if self.doc.empty:
             return
-        if not self.draw_mode:
-            CUT_DRAWINGS = {}
-        if self.draw_mode:                     # modo dibujo: sólo el dibujo del cuadro
-            d = self.doc.drawings.get(self._draw_key())
-            if d is not None:
-                DRAW_CLIPBOARD = [d]
+        mode = "modo dibujo" if self.draw_mode else "modo video"
+        if self.draw_mode:
+            rng = self._sel_frames()
+            if rng:                            # 3.6: los dibujos y notas del tramo, sin el video
+                ka, kb = rng
+                items = []
+                for a0, _b0, key, d, _iv in self._spans():
+                    if ka <= a0 < kb:
+                        items.append((a0, d.con_duracion(max(1, min(_b0, kb) - a0), False)))
+                # el primero va a caer en el cuadro donde se pega; los otros, con la misma separación
+                items = [(a0 - items[0][0], d) for a0, d in items] if items else []
+                trace("copiar:", mode, self._sel_text(), f"{len(items)} dibujos", self._where())
+                if not items:
+                    self.draw_warning("copiar: no hay dibujos en el tramo")
+                    return
+                DRAW_CLIPBOARD = {"range": True, "items": items}
+                return
+            d = self.doc.drawings.get(self._draw_key())   # sin tramo: sólo el dibujo del cuadro
+            trace("copiar:", mode, "dibujo del cuadro" if d is not None else "(no hay dibujo)", self._where())
+            if d is None:
+                self.draw_warning("copiar: no hay dibujo en el cuadro")
+                return
+            DRAW_CLIPBOARD = {"range": False, "items": [(0, d)]}
             return
+        CUT_DRAWINGS = {}
         a, b = self.sel if self.sel else (0.0, self.doc.duration)
         CLIPBOARD = self.doc.slice(a, b)
         # 3.5 (Juan Manuel, 11/12): copiar también lleva los dibujos, recortados a lo copiado; la copia es independiente
         uids = {sg.uid for sg in CLIPBOARD}
         CUT_DRAWINGS = {k: d for k, d in self.doc.drawings.items() if k[0] in uids}
+        trace("copiar:", mode, self._sel_text() if self.sel else "toda la película",
+              f"{sum(sg.frame_count() for sg in CLIPBOARD)} cuadros, {len(CUT_DRAWINGS)} dibujos", self._where())
+
+    def _delete_range_drawings(self, why: str) -> bool:
+        """3.6: modo dibujo con tramo: borra los dibujos que empiezan en el tramo. False si no había."""
+        rng = self._sel_frames()
+        found = self._range_drawings(*rng) if rng else []
+        if not found:
+            return False
+        drw = dict(self.doc.drawings)
+        for _a0, key, _d in found:
+            drw.pop(key, None)
+        self.doc.change_drawings(drw)
+        self._after_drawing_change()
+        trace(why + ":", f"borré {len(found)} dibujos del tramo", self._where())
+        return True
 
     def cut(self):
         global CUT_DRAWINGS
         if self.draw_mode:
+            if self._sel_frames():
+                trace("cortar: modo dibujo", self._sel_text(), self._where())
+                if self._range_drawings(*self._sel_frames()):
+                    self.copy()
+                    self._delete_range_drawings("cortar")
+                else:
+                    self.draw_warning("cortar: no hay dibujos en el tramo")
+                return
+            trace("cortar: modo dibujo, dibujo del cuadro", self._where())
+            if self.doc.drawings.get(self._draw_key()) is None:
+                self.draw_warning("cortar: no hay dibujo en el cuadro")
+                return
             self.copy()
             self.delete_drawing_current()
             return
         if not self.sel:
             QMessageBox.information(self, APP_NAME, _("Marcá primero un tramo con I (entrada) y O (salida)."))
             return
+        trace("cortar: modo video", self._sel_text(), self._where())
         self.copy()                            # (lleva los dibujos de lo cortado: cortar y pegar es mover)
         self.delete()
 
     def delete(self):
         """Borra el tramo marcado y une lo que queda; sin tramo, borra el cuadro actual. En modo dibujo: borra el
-        dibujo del cuadro."""
+        dibujo del cuadro (3.6: con un tramo marcado, los dibujos que empiezan en el tramo)."""
         if self.doc.empty:
             return
         if self.draw_mode:
+            if self._sel_frames():
+                if not self._delete_range_drawings("borrar"):
+                    self.draw_warning("borrar: no hay dibujos en el tramo")
+                return
+            key = self._draw_key()
+            if key is None or key not in self.doc.drawings:
+                self.draw_warning("borrar: no hay dibujo en el cuadro")
+                return
+            trace("borrar: modo dibujo, dibujo del cuadro", self._where())
             self.delete_drawing_current()
             return
         if self.sel:
@@ -3112,6 +3192,7 @@ class PlayerWindow(QMainWindow):
         else:
             t = self.position()
             a, b = self.doc.cut_before(t), self.doc.cut_after(t)
+        trace("borrar: modo video", self._sel_text() if self.sel else "cuadro actual", self._where())
         k = self.doc.global_frame(a + 1e-4)
         self.doc.change(self.doc.without(a, b))
         self.sel = None
@@ -3127,49 +3208,96 @@ class PlayerWindow(QMainWindow):
         self._apply_edit(self.doc.slice(a, b), 0.0)
 
     def paste(self):
-        if self.draw_mode:                     # modo dibujo: el dibujo copiado se suma al de este cuadro
-            key = self._draw_key()
-            if DRAW_CLIPBOARD and key is not None:
-                cur = self.doc.drawings.get(key)
-                d = DRAW_CLIPBOARD[0]
-                self._set_drawing(key, cur.junto_con(d) if cur else d)
+        if self.draw_mode:
+            self._paste_drawings()
             return
         if not CLIPBOARD:
+            trace("pegar: modo video, no hay nada copiado", self._where() if not self.doc.empty else "")
             return
-        t = 0.0 if self.doc.empty else self.doc.cut_before(self.position())
-        k = self.doc.global_frame(t + 1e-4) if not self.doc.empty else 0
-        pasted = sum(s.dur for s in CLIPBOARD)
         was_empty = self.doc.empty
+        trace("pegar: modo video", ("reemplaza el " + self._sel_text()) if self.sel else "en el cuadro actual",
+              f"{sum(sg.frame_count() for sg in CLIPBOARD)} cuadros", self._where() if not was_empty else "")
+        if self.sel and not was_empty:         # 3.6: con un tramo marcado, lo pegado lo reemplaza (como QuickTime)
+            t = self.sel[0]
+            base = self.doc.without(*self.sel)
+        else:
+            t = 0.0 if was_empty else self.doc.cut_before(self.position())
+            base = list(self.doc.segments)
         import dataclasses
         from edicion import new_uid
-        global CUT_DRAWINGS
         # lo pegado es una copia independiente: tramos nuevos (uid nuevo). 3.5: con copias de los dibujos de lo copiado
         # o cortado, recortados a esos cuadros (antes, REQ-B4-13, copiar no los llevaba). Cada pegada los lleva.
         fresh = [dataclasses.replace(sg, uid=new_uid()) for sg in CLIPBOARD]
         moved = {}
         for old, sg in zip(CLIPBOARD, fresh):
             moved.update(moved_drawings(CUT_DRAWINGS, old.uid, sg))
+        tmp = Doc()
+        tmp.segments = base
+        k = tmp.global_frame(t + 1e-4) if base else 0
+        self.doc.change(tmp.with_inserted(t, fresh))   # 3.6: un solo paso de deshacer (borrar el tramo, pegar, dibujos)
         if moved:
-            self.doc.change_drawings({**self.doc.drawings, **moved})
+            self.doc.drawings = {**self.doc.drawings, **moved}
+            self.doc.drawings_dirty = True
             self._after_drawing_change()
-        new = self.doc.with_inserted(t, fresh)
-        self.doc.change(new)
-        self.sel = (t, t + pasted)                 # lo pegado queda marcado, como en QuickTime
+        self.sel = None                        # 3.6: no queda marcado (un 2.º Ctrl+V no reemplaza lo recién pegado)
         self._watch_sources()
         if was_empty:
             self.sized = False
         self.reload(self.doc.time_of_global_frame(k), play=False)
 
+    def _paste_drawings(self):
+        """Modo dibujo: el dibujo copiado se suma al de este cuadro; 3.6: los de un tramo, desde este cuadro con la
+        misma separación (también en otra ventana)."""
+        clip = DRAW_CLIPBOARD if isinstance(DRAW_CLIPBOARD, dict) else {}
+        items = clip.get("items") or []
+        if self.doc.empty or not items:
+            trace("pegar: modo dibujo, no hay dibujos copiados", self._where() if not self.doc.empty else "")
+            if not self.doc.empty:
+                self.draw_warning("pegar: no hay dibujos copiados")
+            return
+        if not clip.get("range"):
+            key = self._draw_key()
+            if key is not None:
+                cur = self.doc.drawings.get(key)
+                d = items[0][1]
+                trace("pegar: modo dibujo, un dibujo", self._where())
+                self._set_drawing(key, cur.junto_con(d) if cur else d)
+            return
+        k0 = self.doc.global_frame(self.position())
+        total = self.doc.total_frames()
+        drw = dict(self.doc.drawings)
+        n = 0
+        for off, d in items:
+            k = k0 + off
+            if k >= total:
+                continue
+            key = self.doc.key_at_frame(k)
+            if key is None:
+                continue
+            cur = drw.get(key)
+            drw[key] = cur.junto_con(d) if cur else d
+            n += 1
+        trace("pegar: modo dibujo, dibujos de un tramo", f"{n} de {len(items)} desde el cuadro {k0}", self._where())
+        if n:
+            self.doc.change_drawings(drw)
+            self._after_drawing_change()
+
     def undo(self):
         self.notes.flush()
         before = self._seg_sig()
-        if self.doc.undo():
+        ok = self.doc.undo()
+        trace("deshacer:", "modo dibujo" if self.draw_mode else "modo video", "listo" if ok else "(nada que deshacer)",
+              self._where() if not self.doc.empty else "")
+        if ok:
             self._after_history(before)
 
     def redo(self):
         self.notes.flush()
         before = self._seg_sig()
-        if self.doc.redo():
+        ok = self.doc.redo()
+        trace("rehacer:", "modo dibujo" if self.draw_mode else "modo video", "listo" if ok else "(nada que rehacer)",
+              self._where() if not self.doc.empty else "")
+        if ok:
             self._after_history(before)
 
     def _seg_sig(self):
@@ -3207,6 +3335,24 @@ class PlayerWindow(QMainWindow):
 
     def toggle_draw_mode(self):
         self.set_draw_mode(not self.draw_mode)
+
+    def draw_warning(self, why: str):
+        """3.6: algo que en modo dibujo no hace nada (Supr, Ctrl+X o Ctrl+C sin dibujo, Ctrl+V sin dibujos copiados):
+        el sonido de Windows y la barrita «Estás en modo dibujo» (según Preferencias → Edición)."""
+        mode = pref("draw_warn", "todo")
+        trace("modo dibujo: no se puede", why, f"(aviso: {mode})", self._where())
+        if mode == "nada":
+            return
+        QApplication.beep()
+        if mode == "todo":
+            area = QRectF(self.video.geometry())
+            self.warn_bar.show_bar(area)
+
+    def _warn_never(self):
+        if STORE:
+            STORE.data["draw_warn"] = "sonido"
+            STORE.save()
+        trace("modo dibujo: «No volver a mostrar» la barrita")
 
     def set_draw_mode(self, on: bool):
         if on and self.doc.empty:
@@ -5141,6 +5287,17 @@ class PrefsDialog(QDialog):
         self.c_longcuts.setToolTip(_("Si se borran cuadros donde se ve un dibujo largo: pegado a la imagen, el dibujo "
                                      "dura menos (10 cuadros menos 2 borrados quedan en 8); si no, sigue durando 10."))
         vd.addRow(_("Los dibujos largos,\nal cortar cuadros"), self.c_longcuts)
+        gm = QGroupBox(_("Modo dibujo"))          # 3.6
+        vm = QFormLayout(gm)
+        self.c_drawmark = combo2((("borde", _("Borde rojo")), ("punto", _("Punto rojo en una esquina")),
+                                  ("nada", _("Nada"))), pref("draw_mark", "borde"))
+        self.c_drawmark.setToolTip(_("Sólo se ve en la pantalla: no sale en lo exportado."))
+        self.c_drawwarn = combo2((("todo", _("Sonido y barrita")), ("sonido", _("Sólo sonido")), ("nada", _("Nada"))),
+                                 pref("draw_warn", "todo"))
+        self.c_drawwarn.setToolTip(_("Por ejemplo, Supr sin dibujo en el cuadro: en modo dibujo borra dibujos, no "
+                                     "cuadros."))
+        vm.addRow(_("Marca en el video"), self.c_drawmark)
+        vm.addRow(_("Cuando algo no se puede\nen modo dibujo"), self.c_drawwarn)
         gr = QGroupBox(_("Girar y espejar"))
         vr = QFormLayout(gr)
         self.c_rotsize = combo2((("preguntar", _("Preguntar")), ("seguir", _("Seguir al primer tramo")),
@@ -5149,7 +5306,7 @@ class PrefsDialog(QDialog):
                                  ("preguntar", _("Preguntar"))), pref("rot_corners", "negro"))
         vr.addRow(_("Si girar cambia el tamaño\nde la película"), self.c_rotsize)
         vr.addRow(_("Esquinas con un ángulo\nque no es de 90°"), self.c_rotcorn)
-        for g in (gi, gs, gd, gq, gr):
+        for g in (gi, gs, gd, gm, gq, gr):
             lay.addWidget(g)
         lay.addStretch()
         tabs.addTab(ed, _("Edición"))
@@ -5355,6 +5512,8 @@ class PrefsDialog(QDialog):
                 w._draw_state = None
                 if not w.doc.empty:
                     w._refresh_draw_ui()
+            d["draw_mark"] = self.c_drawmark.currentData()
+            d["draw_warn"] = self.c_drawwarn.currentData()
             d["rot_size"] = self.c_rotsize.currentData()
             d["rot_corners"] = self.c_rotcorn.currentData()
             d["shortcuts"] = self.keys.result()
@@ -5363,6 +5522,8 @@ class PrefsDialog(QDialog):
             refresh_audio_focus()
             for w in WINDOWS:
                 w._set_pinned(pin)
+                w.layer.mark = d["draw_mark"]
+                w.layer.update()
                 if w._icons_on != icons:
                     w.set_icons_visible(icons)
         self.accept()

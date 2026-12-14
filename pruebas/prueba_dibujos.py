@@ -222,6 +222,7 @@ def ca15():
     def go():
         w.sel = (w.doc.cut_before(w.position()), w.doc.cut_after(w.doc.time_of_global_frame(11) + 0.01))
         w.copy()
+        w.sel = None                 # 3.6: con el tramo marcado, pegar lo reemplazaría (REQ-36-B1)
         w.go_to_frame(0)
         QTimer.singleShot(700, paste)
     def paste():
@@ -245,7 +246,7 @@ def ca15():
         b = w.doc.drawings.get(w.doc.key_at_frame(k + 5))
         check("CA-15 en modo dibujo Ctrl+C/V copia el dibujo, y las copias son independientes",
               b is not None and len(b.ops) == 2 and len(a.ops) == 1)
-        w.undo(); w.undo(); w.undo(); w.undo()  # la flecha, el dibujo pegado, el pegado de video y sus dibujos
+        w.undo(); w.undo(); w.undo()  # la flecha, el dibujo pegado, el pegado de video con sus dibujos (3.6: un paso)
         w.set_draw_mode(False)
         QTimer.singleShot(1200, done)
     QTimer.singleShot(700, go)

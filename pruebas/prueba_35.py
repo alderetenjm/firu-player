@@ -90,9 +90,9 @@ def script():
     yield 300
     w._refresh_draw_ui()
     p = w.notes
-    check("CA-1 el panel tiene «Dura [N] cuadros ☐ Todo el clip» y empieza en 1",
+    check("CA-1 el panel tiene «Dura [N] cuadros ☐ Hasta el final» y empieza en 1",
           p.dur_frames.isEnabled() and p.dur_frames.value() == 1 and not p.dur_clip.isChecked()
-          and p.dur_clip.text() == "Todo el clip")
+          and p.dur_clip.text() == "Hasta el final")
     n_undo = len(w.doc.undo_stack)
     p.dur_frames.setValue(10)
     yield 200
@@ -170,6 +170,7 @@ def script():
     yield from at_frame(w, 1)
     w.mark_in(); yield from at_frame(w, 2); w.mark_out()
     w.copy()
+    w.clear_selection()              # 3.6: con el tramo marcado, pegar lo reemplazaría (REQ-36-B1)
     n_before = len(w.doc.drawings)
     k0 = spans[0][2]
     yield from at_frame(w, 40)

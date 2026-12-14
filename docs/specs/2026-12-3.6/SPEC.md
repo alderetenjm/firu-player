@@ -31,8 +31,8 @@ Orden de trabajo: A → B → E → C → D → F.
   tramo) `sel = None` y el cursor queda en el primer cuadro pegado.
 - **B2.** `DRAW_CLIPBOARD` pasa a ser `{"range": bool, "items": [(desplazamiento, Dibujo)]}`.
   - `copy()` en modo dibujo con `sel`: cuadros globales `[ka, kb)` del tramo; por cada `(inicio, fin, clave, d, iv)` de
-    `drawing_spans()` con `ka <= inicio < kb`: `(inicio − ka, d con cuadros = min(fin, kb) − inicio y sin «hasta el
-    final»)`. Sin `sel`: `{"range": False, "items": [(0, dibujo del cuadro)]}` (como la 3.5).
+    `drawing_spans()` con `ka <= inicio < kb`: `(inicio − inicio del primero, d con cuadros = min(fin, kb) − inicio y
+    sin «hasta el final»)`: al pegar, el primero cae en el cuadro actual y los otros con la misma separación. Sin `sel`: `{"range": False, "items": [(0, dibujo del cuadro)]}` (como la 3.5).
   - `paste()` en modo dibujo con `range`: por cada item, el cuadro `k = actual + desplazamiento` (si `k` pasa el final,
     se saltea); clave `key_at_frame(k)`; si ya hay un dibujo en esa clave, `junto_con`. Todo en un `change_drawings`.
     Sin `range`: como la 3.5 (se suma al dibujo que se edita en el cuadro).
