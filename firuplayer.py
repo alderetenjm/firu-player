@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-APP_VERSION = "3.5 beta"
+APP_VERSION = "3.6 beta"
 
 
 def build_info() -> str:
@@ -131,6 +131,15 @@ def icon_path() -> Path:
         if (d / "icono.png").exists():
             return d / "icono.png"
     return APP_DIR / "icono.png"
+
+
+def window_icon_path() -> Path:
+    """3.6: el .ico trae la cabeza del perrito en 16, 24 y 32 px (barra de tareas, título, junto al reloj) y el cuerpo
+    entero de 48 a 256 px. Si no está, el .png."""
+    for d in (APP_DIR, EXE_DIR):
+        if (d / "icono.ico").exists():
+            return d / "icono.ico"
+    return icon_path()
 
 
 # ---------------------------------------------------------------------------
@@ -1088,7 +1097,7 @@ class PlayerWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowIcon(QIcon(str(icon_path())))
+        self.setWindowIcon(QIcon(str(window_icon_path())))
         self.setAcceptDrops(True)
         self.doc = Doc()
         self.sel: tuple[float, float] | None = None
@@ -6617,8 +6626,8 @@ def main():
     app.setApplicationName(APP_ID)              # carpeta de preferencias sin espacios
     app.setApplicationDisplayName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
-    app.setWindowIcon(QIcon(str(icon_path())))
-    _exportar.ICON_PATH = icon_path()
+    app.setWindowIcon(QIcon(str(window_icon_path())))
+    _exportar.ICON_PATH = window_icon_path()
     app.setStyle(AppStyle("Fusion"))
     WA.cleanup_old()
     app.aboutToQuit.connect(WA.cleanup)       # la carpeta temporal de WhatsApp se borra al cerrar

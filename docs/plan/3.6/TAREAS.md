@@ -8,6 +8,6 @@
 | T-04 | Exportar en segundo plano, fila, cerrar, ícono junto al reloj, perrito | CA-E1, E2 | `prueba_36_exportar` | hecha |
 | T-05 | Volumen > 100 %, ecualizador, desfase (en vivo y al exportar) | CA-C1, C2, C3 | `prueba_36_modelo`, `prueba_36_sonido` | hecha |
 | T-06 | Recortar bordes | CA-D1 | `prueba_36_modelo`, `prueba_36_recorte` | hecha |
-| T-07 | Íconos nuevos | CA-F1 | `prueba_36_modelo`, `prueba_instalador` | pendiente |
+| T-07 | Íconos nuevos | CA-F1 | `prueba_36_modelo`, `prueba_instalador` | hecha |
 | T-08 | Versión 3.6 beta, textos en inglés, CHANGELOG, notas de la versión | CA-G1 | `prueba_acerca`, `prueba_idioma` | pendiente |
 | T-09 | Suite completa + revisión independiente contra la SPEC | todos | salidas | pendiente |
