@@ -88,7 +88,7 @@ if (Test-Path bin\vulkan-1.dll) { $extra = @("--add-binary", "bin\vulkan-1.dll;.
 
 # 4b) Fecha y hora de compilación (Ayuda → Acerca de)
 $build = [System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'Argentina Standard Time').ToString('yyyy-MM-dd HH:mm')
-Set-Content -Encoding UTF8 -Path version_build.py -Value "VERSION = `"3.6 beta`"`nBUILD = `"$build`"`nBUILD_TZ = `"America/Argentina/Buenos_Aires`""
+Set-Content -Encoding UTF8 -Path version_build.py -Value "VERSION = `"3.7 beta`"`nBUILD = `"$build`"`nBUILD_TZ = `"America/Argentina/Buenos_Aires`""
 
 # 5) Empaquetar
 .\.venv\Scripts\pyinstaller.exe --noconfirm --windowed --name FiruPlayer --icon icono.ico `

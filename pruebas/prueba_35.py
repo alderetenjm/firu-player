@@ -119,8 +119,8 @@ def script():
     # --- CA-6: línea de tiempo, lista y Ctrl+→
     check("CA-6 la línea de tiempo tiene una raya por dibujo largo", len(w.timeline.spans) == 2, str(w.timeline.spans))
     texts = [w.notes.list.item(i).text() for i in range(w.notes.list.count())]
-    check("CA-6 la lista dice «cuadros 11–30 · nota»", texts and texts[0].startswith("cuadros 11–30") and
-          texts[1].startswith("cuadros 26–35"), str(texts))
+    check("CA-6 la lista dice «11–30 · nota» (3.7: sin «cuadros»)", texts and texts[0].startswith("11–30") and
+          texts[1].startswith("26–35"), str(texts))
     yield from at_frame(w, 12)
     w.jump_drawing(1)
     yield from wait(lambda: w.doc.global_frame(w.position()) == 25, 3000)

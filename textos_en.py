@@ -546,7 +546,7 @@ EN = {
     "Varias ventanas": "Several windows",
     "Podés abrir varios videos, cada uno en su ventana. {k} los reproduce todos a la vez.": "You can open several videos, each in its own window. {k} plays them all at once.",
     "Girar y espejar": "Rotate and flip",
-    "Probá {r} para girar a la derecha y {h} para espejar. Está en Edición → Girar y espejar.": "Try {r} to rotate right and {h} to flip. It is in Edit → Rotate and flip.",
+    "Probá {r} para girar a la derecha y {h} para espejar. Está en Edición → Girar, espejar y recortar.": "Try {r} to rotate right and {h} to flip. It is in Edit → Rotate, flip and crop.",
     "Lección: Cortar": "Lesson: Cut", "Lección: Zoom y mover": "Lesson: Zoom and move",
     "Lección: Sumar videos e imágenes": "Lesson: Add videos and images", "Lección: Loop y velocidad": "Lesson: Loop and speed",
     "Lección: Dibujar y notas": "Lesson: Draw and notes", "Lección: Varias ventanas (Ctrl+Enter)": "Lesson: Several windows (Ctrl+Enter)",
@@ -742,7 +742,7 @@ EN.update({
 
     # --- 3.6 beta ---
     'Ecualizador y desfase…': 'Equalizer and audio delay…',
-    'Recortar bordes…': 'Crop edges…',
+    'Recortar bordes…': 'Crop…',
     'Borde rojo': 'Red border',
     'Punto rojo en una esquina': 'Red dot in a corner',
     'Nada': 'Nothing',
@@ -792,7 +792,7 @@ EN.update({
     'Con el desfase de este archivo ({ms:+d} ms; el largo del video no cambia)': 'With this file’s audio delay ({ms:+d} ms; the length doesn’t change)',
     'Sonido al exportar': 'Sound in the export',
     '¿Qué ajustes del sonido van en el video exportado?': 'Which sound settings go into the exported video?',
-    'Recortar bordes': 'Crop edges',
+    'Recortar bordes': 'Crop',
     'La película mide {w} × {h}. ¿Cuántos píxeles saco de cada lado?': 'The movie is {w} × {h}. How many pixels do I remove from each side?',
     'Arriba y abajo iguales': 'Top and bottom the same',
     'Izquierda y derecha iguales': 'Left and right the same',
@@ -803,7 +803,6 @@ EN.update({
     'Proporción:': 'Aspect ratio:',
     'Recorta lo justo, centrado, para que quede con esa proporción.': 'Crops just enough, centered, to get that aspect ratio.',
     'Sin recorte': 'No crop',
-    'Vale para toda la película y se ve en vivo. Los dibujos quedan pegados a la imagen.': 'It applies to the whole movie and shows live. Drawings stay on the image.',
     'Queda de {w} × {h}': 'Result: {w} × {h}',
     'Graves': 'Bass',
     'Medios': 'Mids',
@@ -817,4 +816,12 @@ EN.update({
     "Guardando {p} %": "Saving {p} %",
     "Guardando — {a0}": "Saving — {a0}",
     "Seguir en segundo plano": "Keep going in the background",
+
+    # --- 3.7 beta ---
+    "Girar, espejar y recortar": "Rotate, flip and crop",
+    "máx. {n} px": "max. {n} px",
+    "Lo que se saca se ve oscurecido hasta que confirmes. Vale para toda la película y los dibujos quedan pegados a la "
+    "imagen.":
+        "What gets removed looks darkened until you confirm. It applies to the whole movie, and drawings stay on the "
+        "image.",
 })
