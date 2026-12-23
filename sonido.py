@@ -265,6 +265,8 @@ class EqDialog(QDialog):
         b.clicked.connect(self.close)
         row.addWidget(b)
         lay.addLayout(row)
+        for x in self.findChildren(QPushButton):
+            x.setAutoDefault(False)          # 3.7: Enter en esta ventana no aprieta «Plano» ni «Apagar»
         self.c_simple.setChecked(self.eq["simple"])
         self._load()
 

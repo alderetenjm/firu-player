@@ -76,12 +76,12 @@ def script():
     check("CA-D1 botón 1:1 recorta centrado", dlg.value() == (40, 40, 0, 0) and "240 × 240" in dlg.lbl.text(),
           dlg.lbl.text())
     dlg.close()
-    # --- vista en vivo sin tocar la edición
+    # --- vista en vivo sin tocar la edición (3.7: la imagen entera, con lo que se saca oscurecido)
     w.preview_crop((40, 40, 20, 20))
-    yield 800
-    check("CA-D1 la vista en vivo recorta en mpv sin cambiar la edición", "crop=240:200:40:20" in str(w.player["vf"])
-          and w.doc.crop is None, str(w.player["vf"]))
-    w._apply_video_filters()
+    yield 400
+    check("CA-D1 la vista en vivo no cambia la edición ni el tamaño de la imagen", "crop=" not in str(w.player["vf"])
+          and w.doc.crop is None and w.layer.crop_preview == (320, 240, None, (40, 40, 20, 20)), str(w.player["vf"]))
+    w.end_crop_preview()
     yield 300
     # --- un dibujo, recortar, exportar: el dibujo sigue en el mismo lugar de la imagen
     w.set_draw_mode(True)

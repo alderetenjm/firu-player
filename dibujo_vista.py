@@ -154,6 +154,10 @@ class DrawLayer(QWidget):
         self._pan_moved = False
         self.editor: QLineEdit | None = None
         self.mark = "borde"                       # 3.6: marca de modo dibujo: "borde" | "punto" | "nada"
+        # 3.7: mientras se elige el recorte, el video se ve entero y lo que se saca queda oscurecido:
+        # (ancho y alto sin recortar, recorte de antes, recorte nuevo); None: no se está recortando
+        self.crop_preview: tuple | None = None
+        self.mark_painted: tuple | None = None    # 3.7: dónde se pintó la marca la última vez (para la bitácora)
 
     # --- coordenadas: pantalla <-> imagen (dividido por el ancho de la película) ---
     def video_rect(self) -> QRectF:
@@ -164,6 +168,22 @@ class DrawLayer(QWidget):
         cx = v.width() / 2 + v.pan_x * vw
         cy = v.height() / 2 + v.pan_y * vh
         return QRectF(cx - vw / 2, cy - vh / 2, vw, vh)
+
+    @staticmethod
+    def _cropped(full: QRectF, W: int, H: int, crop) -> QRectF:
+        """El pedazo de `full` (la película entera en la pantalla) que deja un recorte (izq., der., arriba, abajo)."""
+        l, r, t, b = crop or (0, 0, 0, 0)
+        kx, ky = full.width() / W, full.height() / H
+        return QRectF(full.left() + l * kx, full.top() + t * ky, (W - l - r) * kx, (H - t - b) * ky)
+
+    def drawing_rect(self) -> QRectF:
+        """Dónde van los dibujos: la imagen o, al elegir un recorte, la parte que dejaba el recorte de antes (los
+        dibujos están en ese cuadro)."""
+        r = self.video_rect()
+        if self.crop_preview:
+            W, H, old, _new = self.crop_preview
+            return self._cropped(r, W, H, old)
+        return r
 
     def to_image(self, p: QPointF) -> tuple[float, float]:
         r = self.video_rect()
@@ -180,7 +200,7 @@ class DrawLayer(QWidget):
     # --- pintar ---
     def _paint_below(self):
         """3.5: los dibujos de abajo, cada uno con su transparencia (sólo se dibuja sobre el de arriba)."""
-        r = self.video_rect()
+        r = self.drawing_rect()
         p = QPainter(self)
         p.setClipRect(r)
         for d in self.below:
@@ -209,6 +229,7 @@ class DrawLayer(QWidget):
         r = self.video_rect().intersected(QRectF(self.rect()))
         if r.width() < 4 or r.height() < 4:
             return
+        self.mark_painted = r.toRect().getRect()
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, self.mark == "punto")
         if self.mark == "borde":
@@ -221,10 +242,32 @@ class DrawLayer(QWidget):
             p.drawEllipse(QPointF(r.right() - 17, r.top() + 17), 5, 5)
         p.end()
 
+    def _paint_crop(self):
+        """3.7: lo que saca el recorte que se está eligiendo, oscurecido, y una línea fina en el borde nuevo."""
+        W, H, _old, new = self.crop_preview
+        full = self.video_rect()
+        keep = self._cropped(full, W, H, new)
+        p = QPainter(self)
+        shade = QPainterPath()
+        shade.addRect(full)
+        hole = QPainterPath()
+        hole.addRect(keep)
+        p.fillPath(shade.subtracted(hole), QColor(0, 0, 0, 175))
+        if new:
+            p.setPen(QPen(QColor(255, 255, 255, 200), 1))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(keep.adjusted(0.5, 0.5, -0.5, -0.5))
+        p.end()
+
     def paintEvent(self, _e):
         if self.below:
             self._paint_below()
+        self._paint_ops()
+        if self.crop_preview:
+            self._paint_crop()
         self._paint_mark()
+
+    def _paint_ops(self):
         ops = list(self.drawing.ops) if self.drawing else []
         tool = self.win.tool
         if self._pts:
@@ -236,7 +279,7 @@ class DrawLayer(QWidget):
             ops.append(("flecha", self.win.color, self.win.stroke_width(), self._arrow))
         if not ops:
             return
-        r = self.video_rect()
+        r = self.drawing_rect()
         dpr = self.devicePixelRatioF()
         img = QImage(QSize(int(self.width() * dpr), int(self.height() * dpr)), QImage.Format_ARGB32_Premultiplied)
         img.setDevicePixelRatio(dpr)
@@ -548,9 +591,9 @@ class NotesPanel(QFrame):
         self.dur_clip.toggled.connect(self._dur_edited)
         drow.addWidget(self.dur_lab)
         drow.addWidget(self.dur_frames)
-        drow.addWidget(self.dur_clip)
         drow.addStretch()
         lay.addLayout(drow)
+        lay.addWidget(self.dur_clip)         # 3.7: en su propio renglón (en Windows, al lado del número se cortaba)
         lay.addWidget(self.dur_orig)
         self.dur_orig.hide()
         self._dur_loading = False
@@ -684,9 +727,7 @@ class NotesPanel(QFrame):
                 note = d.nota.strip().replace("\n", " ")
                 where = fmt_frame(k)
                 if e - k > 1:                    # 3.5: un dibujo largo dice de qué cuadro a qué cuadro
-                    where = f"{where}–{fmt_frame(e - 1)}"
-                    if where.replace("–", "").isdigit():
-                        where = _("cuadros") + " " + where
+                    where = f"{where}–{fmt_frame(e - 1)}"      # 3.7: sólo los números, sin «cuadros»
                 text = where + ("  ·  " + note if note else "  ·  " + _("(sin nota)"))
                 it = QListWidgetItem(text)
                 it.setData(Qt.UserRole, k)

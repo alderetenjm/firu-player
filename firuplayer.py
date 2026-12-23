@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-APP_VERSION = "3.6 beta"
+APP_VERSION = "3.7 beta"
 
 
 def build_info() -> str:
@@ -71,7 +71,7 @@ from PySide6.QtCore import (QByteArray, QEvent, QFileSystemWatcher, QKeyCombinat
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QCursor, QDesktopServices, QIcon, QImage, QKeySequence, QOpenGLContext,
                            QPainter, QPainterPath, QPixmap, QPolygonF)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QProxyStyle, QStyle, QButtonGroup, QCheckBox, QDialog, QDoubleSpinBox, QSpinBox,
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QLineEdit, QProxyStyle, QStyle, QButtonGroup, QCheckBox, QDialog, QDoubleSpinBox, QSpinBox,
                                QFileDialog, QComboBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QMainWindow, QMenuBar, QRadioButton, QMenu, QMessageBox, QProgressDialog, QPushButton,
                                QScrollArea, QSizePolicy, QSlider, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser,
@@ -288,6 +288,26 @@ class AppStyle(QProxyStyle):
         if hint == QStyle.SH_MenuBar_AltKeyNavigation:
             return 0
         return super().styleHint(hint, option, widget, returnData)
+
+
+def enter_confirms(obj) -> bool:
+    """3.7: Enter en una casilla de número o de texto sólo confirma esa casilla (antes también apretaba el botón azul de
+    la ventana: cerraba Recortar, guardaba Preferencias, ponía «Plano» en el ecualizador). True si `obj` es una casilla.
+    La ventana de archivos queda como siempre: ahí Enter en el nombre es «Guardar»."""
+    if isinstance(obj, QLineEdit) and isinstance(obj.parent(), QAbstractSpinBox):
+        obj = obj.parent()
+    in_dialog = isinstance(obj, QWidget) and isinstance(obj.window(), QDialog)
+    if isinstance(obj, QAbstractSpinBox):
+        obj.interpretText()
+        if in_dialog:
+            obj.selectAll()
+        else:
+            obj.clearFocus()                 # en el panel de notas: listo, como el Enter de la nota
+        return True
+    if isinstance(obj, QLineEdit) and in_dialog and not isinstance(obj.window(), QFileDialog):
+        obj.selectAll()
+        return True
+    return False
 
 
 def info(parent, text: str):
@@ -1103,6 +1123,7 @@ class PlayerWindow(QMainWindow):
         self.sel: tuple[float, float] | None = None
         self.loop_on = False
         self.sized = False
+        self._fit_memo = None                    # 3.7: (tamaño de la ventana, de la película, escala que se quería)
         self.scrubbing = False
         self.was_playing = False
         self.pending_seek: float | None = None
@@ -1144,6 +1165,14 @@ class PlayerWindow(QMainWindow):
         def _on_reconfig(_ev):
             self._reconfig.emit()
 
+        # 3.7: la nota que mpv tiene «puesta», aunque dure menos que el reloj de la pantalla (ver _update_subtitle)
+        self._sub_seen = ("", 0.0)
+
+        @self.player.property_observer("sub-text")
+        def _on_sub_text(_name, value):
+            if value and value.strip():
+                self._sub_seen = (value.strip(), time.monotonic())
+
         @self.player.event_callback("file-loaded")
         def _on_loaded(_ev):
             self._loaded.emit()
@@ -1174,6 +1203,8 @@ class PlayerWindow(QMainWindow):
                                    " padding: 4px 10px; font-size: 16px; }")
         self.sub_lbl.hide()
         self._sub_txt = ""
+        self._sub_until = 0.0                   # 3.7: al reproducir, hasta cuándo queda la nota
+        self._reconfig.connect(self.layer.update, Qt.QueuedConnection)     # 3.7: cambió la imagen: la marca y los dibujos
         self.layer.stroke_done.connect(self.add_op)
         self.layer.pan_by.connect(self._pan_by)
         self.layer.zoom_at.connect(lambda st, pos: self.video.set_zoom(self.video.zoom + st * 0.2, pos))
@@ -1591,9 +1622,9 @@ class PlayerWindow(QMainWindow):
         return tm
 
     def _build_rotate_menu(self, edit_menu: QMenu):
-        """Edición → Girar y espejar (y el mismo menú en el botón de los íconos). Todas las acciones tienen su atajo
+        """Edición → Girar, espejar y recortar (y el mismo menú en el botón de los íconos). Todas las acciones tienen su atajo
         editable en Preferencias → Atajos."""
-        gm = self._menu(edit_menu, "Girar y espejar")
+        gm = self._menu(edit_menu, "Girar, espejar y recortar")
         gm.setProperty("group_es", "Edición")
         self.rotate_menu = gm
         self._act(gm, "Girar a la derecha", lambda: self.transform("girar", 90), "Ctrl+R", sid="girar_derecha")
@@ -1700,9 +1731,7 @@ class PlayerWindow(QMainWindow):
         if self.video.zoom > 0:
             self.video.reset_zoom()
         self.reload(t, play=False)
-        if self.doc.frame_size() != size_before:
-            self.sized = False
-            QTimer.singleShot(250, self._fit_window_to_video)
+        self._fit_window_to_change(size_before, self.doc.frame_size())
         self._after_drawing_change()
         self._update_title()
 
@@ -1742,37 +1771,59 @@ class PlayerWindow(QMainWindow):
             return
         self.notes.flush()
         self.player.pause = True
+        self.preview_crop(self.doc.crop)
         dlg = CropDialog(W, H, self.doc.crop, self)
         dlg.preview.connect(self.preview_crop)
         trace("recortar bordes: abro la ventanita", f"{W}x{H}", self.doc.crop, self._where())
         if dlg.exec() == QDialog.Accepted:
             self.set_crop(dlg.value())
         else:
-            self._apply_video_filters()
+            self.end_crop_preview()
 
     def set_crop(self, crop) -> bool:
-        before = self.doc.frame_size()
+        before = self.doc.full_size() if self.layer.crop_preview else self.doc.frame_size()   # lo que se está viendo
         t = self.position()
         if not self.doc.change_crop(crop):
-            self._apply_video_filters()
+            self.end_crop_preview()
             return False
+        self.layer.crop_preview = None
+        self._layout_stage()
         trace("recortar bordes:", self.doc.crop or "sin recorte", "queda", self.doc.frame_size(), self._where())
         self._after_transform(t, before)
         return True
 
     def preview_crop(self, crop):
-        """Vista previa del recorte en la pantalla, sin tocar la edición."""
-        try:
-            d2 = Doc()
-            d2.segments = self.doc.segments
-            d2.canvas = self.doc.canvas
-            d2.corners = self.doc.corners
-            W, H = self.doc.full_size()
-            d2.crop = crop_values(W, H, *crop) if crop else None
-            vf = d2.screen_filter(self.fit_mode())
-            self.player["vf"] = f"lavfi=[{vf}]" if vf else ""
-        except (SystemError, ValueError, TypeError) as e:
-            print("[vista previa]", e, file=sys.stderr)
+        """Vista previa del recorte en la pantalla, sin tocar la edición. 3.7: se ve la película entera, siempre del mismo
+        tamaño, y la capa oscurece lo que se saca (antes mpv mostraba sólo lo que quedaba, agrandado)."""
+        W, H = self.doc.full_size()
+        if not (W and H):
+            return
+        if self.layer.crop_preview is None and self.doc.crop:      # ya estaba recortada: mostrarla entera
+            try:
+                d2 = Doc()
+                d2.segments = self.doc.segments
+                d2.canvas = self.doc.canvas
+                d2.corners = self.doc.corners
+                vf = d2.screen_filter(self.fit_mode())
+                self.player["vf"] = f"lavfi=[{vf}]" if vf else ""
+            except (SystemError, ValueError, TypeError) as e:
+                print("[vista previa]", e, file=sys.stderr)
+            self._fit_window_to_change(self.doc.frame_size(), (W, H))
+        first = self.layer.crop_preview is None
+        self.layer.crop_preview = (W, H, self.doc.crop, crop_values(W, H, *crop) if crop else None)
+        if first:
+            self._layout_stage()
+        self.layer.update()
+
+    def end_crop_preview(self):
+        """Se canceló el recorte (o quedó igual): la imagen y la ventana vuelven a como estaban."""
+        if self.layer.crop_preview is None:
+            return
+        self.layer.crop_preview = None
+        self._apply_video_filters()
+        self._fit_window_to_change(self.doc.full_size(), self.doc.frame_size())
+        self._layout_stage()
+        self.layer.update()
 
     def show_export_menu(self):
         """Ctrl+E: la lista de formatos, la misma del botón Exportar."""
@@ -2520,7 +2571,8 @@ class PlayerWindow(QMainWindow):
             self.top.setGeometry(0, 0, W, th)
             m = 10
             self.bar.setGeometry(lw + m, H - bh - m, Wv - 2 * m, bh)
-            show = self._overlay_on or self.doc.empty or self.draw_mode
+            # (3.7: al elegir el recorte se esconden, así se ven los bordes de arriba y de abajo)
+            show = (self._overlay_on or self.doc.empty or self.draw_mode) and self.layer.crop_preview is None
             self.top.setVisible(show)
             self.bar.setVisible(show)
             ny = th if show else 0
@@ -2835,6 +2887,8 @@ class PlayerWindow(QMainWindow):
 
     def eventFilter(self, obj, ev):
         t = ev.type()
+        if t == QEvent.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter) and enter_confirms(obj):
+            return True                          # 3.7
         if t == QEvent.MouseMove and self._owns(obj):
             self._show_overlay()
             if ev.buttons() == Qt.NoButton:
@@ -3417,7 +3471,7 @@ class PlayerWindow(QMainWindow):
     def _seg_sig(self):
         """Lo que obliga a recargar el video: tramos, giros y tamaño de la película."""
         return ([(sg.path, sg.start, sg.end, sg.uid, sg.rot, sg.flip) for sg in self.doc.segments],
-                self.doc.canvas, self.doc.corners, self.doc.crop)
+                self.doc.canvas, self.doc.corners, self.doc.crop, self.doc.frame_size())
 
     def _after_history(self, before):
         self._after_drawing_change()
@@ -3428,6 +3482,7 @@ class PlayerWindow(QMainWindow):
         self.sel = None
         self._watch_sources()
         self.reload(t, play=False)
+        self._fit_window_to_change(before[-1], self.doc.frame_size())     # 3.7: deshacer un giro o un recorte
 
     # ============================================================= dibujos (2.0)
     def stroke_width(self) -> float:
@@ -3485,8 +3540,26 @@ class PlayerWindow(QMainWindow):
         self._apply_left_change(old_left)
         self._layout_stage()
         self._refresh_draw_ui()
-        if not on:
+        if on:                             # 3.7: en una PC la primera vez no apareció el borde rojo: se insiste
+            self.layer.mark_painted = None
+            for ms in (0, 150, 500):
+                QTimer.singleShot(ms, self._repaint_mark)
+            QTimer.singleShot(900, self._trace_mark)
+        else:
             self.setFocus()
+
+    def _repaint_mark(self):
+        """Volver a pintar el video y la capa de encima (la marca del modo dibujo)."""
+        if self.draw_mode:
+            self.layer.setGeometry(self.video.rect())
+            self.video.update()
+            self.layer.update()
+
+    def _trace_mark(self):
+        if self.draw_mode and self.layer.mark != "nada":
+            r = self.layer.mark_painted
+            trace("marca de modo dibujo:", f"pintada en {r}" if r else "NO SE PINTÓ", "video",
+                  self.video.geometry().getRect())
 
     def toggle_notes(self):
         self._set_notes_open(not self.notes_open)
@@ -4396,7 +4469,7 @@ class PlayerWindow(QMainWindow):
         overlay = None
         if overlay_choice and overlay_choice[0]:
             from formatos import PRESET_OPTS
-            trace("exportar: armo las imágenes de los dibujos")
+            trace("exportar: armo las imágenes de los dibujos | notas:", overlay_choice[1])
             overlay = self._build_overlay(overlay_choice[1], PRESET_OPTS[preset]["container"])
             trace("exportar: imágenes listas", len(overlay.get("pngs", {})) if isinstance(overlay, dict) else "")
         try:
@@ -4498,13 +4571,27 @@ class PlayerWindow(QMainWindow):
                else _("Timecode (el último número son los cuadros). Clic: ver número de cuadro"))
         self.b_time.setToolTip(tip)
 
+    SUB_HOLD = 0.8          # segundos que queda una nota al reproducir, aunque dure un cuadro
+
     def _update_subtitle(self):
         """3.2: el subtítulo del archivo lo muestra Firu (mpv tiene sub-visibility=no). En un .mkv guardado por Firu no:
-        ahí las notas ya están como dibujos editables."""
+        ahí las notas ya están como dibujos editables. 3.7: en pausa, exacto en sus cuadros; al reproducir, cada nota
+        queda por lo menos SUB_HOLD segundos (o hasta la que sigue): una de 1 cuadro pasaba entre dos miradas de este
+        reloj (cada 40 ms) y casi nunca se veía."""
         txt = ""
         if not self.doc.empty and not self.doc.firu_mkv:
             try:
+                playing = not self.player.pause and not self.scrubbing
                 txt = (self.player.sub_text or "").strip()
+                now = time.monotonic()
+                if playing:
+                    seen, at = self._sub_seen
+                    if not txt and seen and now - at < 0.2:
+                        txt = seen                    # pasó entre dos miradas
+                    if txt and txt != self._sub_txt:
+                        self._sub_until = now + self.SUB_HOLD
+                    elif not txt and now < self._sub_until:
+                        return                        # sigue la que está
                 if txt:
                     seg = self.doc.segments[self.doc.locate(self.player.time_pos or 0.0)[0]]
                     if is_firu_mkv(seg.path):     # un .mkv de Firu dentro de una edición: sus notas ya son dibujos
@@ -4641,6 +4728,33 @@ class PlayerWindow(QMainWindow):
             return
         g.moveCenter(avail.center())
         self.move(self._free_spot(g.topLeft(), avail))
+
+    def _fit_window_to_change(self, before: tuple[int, int], after: tuple[int, int]):
+        """3.7: la película cambió de tamaño (giro, recorte, deshacer): la ventana se ajusta y la imagen queda a la misma
+        escala, sin saltar al centro de la pantalla. Usa los tamaños que ya sabe la edición: mpv tarda en informar el
+        nuevo y a veces se medía el viejo. Maximizada o en pantalla completa no se toca."""
+        if before == after or not (all(before) and all(after)) or self.isMaximized() or self.isFullScreen():
+            return
+        v = self.video.size()
+        extra_w, extra_h = self.width() - v.width(), self.height() - v.height()      # paneles, barras fijas, franja
+        want = min(v.width() / before[0], v.height() / before[1])
+        memo = self._fit_memo
+        if memo and memo[0] == self.size() and memo[1] == tuple(before):
+            want = memo[2]                   # la vez pasada no entraba en la pantalla: al volver, la escala de antes
+        avail = (self.screen() or QApplication.primaryScreen()).availableGeometry()
+        frame = self.frameGeometry().size() - self.size()
+        max_w = avail.width() * 0.95 - extra_w - frame.width()
+        max_h = avail.height() * 0.95 - extra_h - frame.height()
+        k = min(want, max_w / after[0], max_h / after[1])
+        center = self.frameGeometry().center()
+        self.resize(max(MIN_W, round(after[0] * k) + extra_w), max(1, round(after[1] * k) + extra_h))
+        self._fit_memo = (self.size(), tuple(after), want)
+        self.sized = True
+        g = self.frameGeometry()
+        g.moveCenter(center)
+        self.move(max(avail.left(), min(g.x(), avail.right() + 1 - g.width())),
+                  max(avail.top(), min(g.y(), avail.bottom() + 1 - g.height())))
+        trace("ventana: se ajusta a", f"{after[0]}x{after[1]}", "escala", f"{k:.2f}", self.size().toTuple())
 
     def _free_spot(self, pos: QPoint, avail) -> QPoint:
         """Que una ventana que se abre no caiga exactamente arriba de otra (se centra igual que ella y no se nota
@@ -5384,7 +5498,7 @@ class PrefsDialog(QDialog):
         for g in (g0, g1, g4):
             lay.addWidget(g)
         lay.addStretch()
-        tabs.addTab(gen, _("General"))
+        tabs.addTab(self._scroll(gen), _("General"))
 
         # --- Edición: imágenes, tamaño distinto, preguntas ---
         ed = QWidget()
@@ -5539,7 +5653,7 @@ class PrefsDialog(QDialog):
         for g in (gi, gs, gd, gm, gq, gr):
             lay.addWidget(g)
         lay.addStretch()
-        tabs.addTab(ed, _("Edición"))
+        tabs.addTab(self._scroll(ed), _("Edición"))
 
         # --- Sonido ---
         snd = QWidget()
@@ -5592,7 +5706,7 @@ class PrefsDialog(QDialog):
         v3.addRow(h3)
         lay.addWidget(g3)
         lay.addStretch()
-        tabs.addTab(snd, _("Sonido"))
+        tabs.addTab(self._scroll(snd), _("Sonido"))
 
         # --- Ventana ---
         win = QWidget()
@@ -5654,7 +5768,7 @@ class PrefsDialog(QDialog):
         lay.addWidget(g7)
         lay.addWidget(g6)
         lay.addStretch()
-        tabs.addTab(win, _("Ventana"))
+        tabs.addTab(self._scroll(win), _("Ventana"))
 
         # --- Atajos ---
         self.keys = ShortcutsPage()
@@ -5671,7 +5785,35 @@ class PrefsDialog(QDialog):
         row.addWidget(cancel)
         row.addWidget(ok)
         outer.addLayout(row)
-        self.resize(640, 560)
+        # 3.7: nunca más alta que la pantalla (los botones de abajo quedaban afuera)
+        scr = (parent.screen() if parent is not None else None) or QApplication.primaryScreen()
+        area = scr.availableGeometry()
+        self.setMaximumHeight(max(300, area.height() - 40))        # 40: la barra de título
+        self.resize(660, min(640, max(300, int(area.height() * 0.85))))
+        trace("preferencias: ventana", self.size().toTuple(), "pantalla", area.size().toTuple())
+
+    def _scroll(self, page: QWidget) -> QScrollArea:
+        """3.7: cada pestaña con su barra de desplazamiento."""
+        s = QScrollArea()
+        s.setFrameShape(QFrame.NoFrame)
+        s.setWidgetResizable(True)
+        s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        s.setWidget(page)
+        s.setMinimumWidth(page.minimumSizeHint().width() + s.verticalScrollBar().sizeHint().width() + 4)
+        for w in page.findChildren(QComboBox) + page.findChildren(QAbstractSpinBox):
+            w.setFocusPolicy(Qt.StrongFocus)
+            w.installEventFilter(self)
+        return s
+
+    def eventFilter(self, obj, ev):
+        """La rueda baja por la pestaña: no cambia el valor de la casilla que quede abajo del mouse (salvo que se la
+        esté usando)."""
+        if ev.type() == QEvent.Wheel and isinstance(obj, (QComboBox, QAbstractSpinBox)) and not obj.hasFocus():
+            area = self.tabs.currentWidget()
+            if isinstance(area, QScrollArea):
+                QApplication.sendEvent(area.verticalScrollBar(), ev)
+            return True
+        return super().eventFilter(obj, ev)
 
     def _img_unit_changed(self, *_a):
         if self.c_img_unit.currentData() == "segundos":
@@ -6702,6 +6844,9 @@ def main():
     idioma.set_language(idioma.resolve(STORE.data.get("language", "sistema")))
     install_qt_translation()
     app.aboutToQuit.connect(cleanup_temp)     # listas de imágenes para mpv / FFmpeg
+    for s in app.screens():                   # 3.7: para entender lo que no entra en la pantalla
+        trace("pantalla:", s.size().toTuple(), "disponible", s.availableGeometry().size().toTuple(), "escala",
+              s.devicePixelRatio())
     server = InstanceServer(app) if primary else None
     app._firu_lock, app._firu_server = lock, server       # que no se borren mientras corre
     THUMBS = ThumbnailWorker()

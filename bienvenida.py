@@ -441,7 +441,7 @@ def step_texts(fp) -> dict:
         "ventanas": (_("Varias ventanas"), tr("Podés abrir varios videos, cada uno en su ventana. {k} los "
                                               "reproduce todos a la vez.", k=_keys(fp, "todas"))),
         "girar": (_("Girar y espejar"), tr("Probá {r} para girar a la derecha y {h} para espejar. Está en Edición → "
-                                           "Girar y espejar.", r=_keys(fp, "girar_derecha"),
+                                           "Girar, espejar y recortar.", r=_keys(fp, "girar_derecha"),
                                            h=_keys(fp, "espejo_horizontal"))),
     }
 
