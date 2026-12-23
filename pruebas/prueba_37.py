@@ -255,14 +255,18 @@ def script():
     # --- REQ-37-11: la ventana se ajusta y la imagen queda a la misma escala
     w.end_crop_preview()
     yield 300
-    w.resize(1200, 900)
+    # 1200×900, o lo que entre: la pantalla del Windows de Actions es de 1024×768
+    avail = w.screen().availableGeometry()
+    u = min(300, int(avail.width() * 0.93 / 4), int(avail.height() * 0.93 / 3)) // 4 * 4
+    big, small = (4 * u, 3 * u), (3 * u, 3 * u * 3 // 4)
+    w.resize(*big)
     yield 400
     sc = shown(w)
     w.set_crop((40, 40, 0, 60))
     yield from wait(lambda: w.player.dwidth == 240, 8000)
     yield 400
     check("REQ-37-11 al recortar, la ventana se achica desde los bordes y la imagen sigue a la misma escala",
-          (w.video.width(), w.video.height()) == (900, 675) and abs(shown(w) - sc) < 0.02,
+          (w.video.width(), w.video.height()) == small and abs(shown(w) - sc) < 0.02,
           f"{w.video.size().toTuple()} escala {sc:.2f} → {shown(w):.2f}")
     w.preview_crop(w.doc.crop)
     yield 500
@@ -270,22 +274,23 @@ def script():
           and w.player.dwidth == 320, f"{w.layer.video_rect().width() / 320:.2f}")
     w.end_crop_preview()
     yield 500
-    check("REQ-37-10 cancelar vuelve a como estaba", (w.video.width(), w.video.height()) == (900, 675)
+    check("REQ-37-10 cancelar vuelve a como estaba", (w.video.width(), w.video.height()) == small
           and w.player.dwidth == 240 and w.doc.crop == (40, 40, 0, 60), f"{w.video.size().toTuple()}")
     w.undo()
     yield from wait(lambda: w.player.dwidth == 320, 8000)
     yield 300
-    check("REQ-37-11 deshacer el recorte devuelve el tamaño de la ventana", (w.width(), w.height()) == (1200, 900), str(w.size().toTuple()))
+    check("REQ-37-11 deshacer el recorte devuelve el tamaño de la ventana", (w.width(), w.height()) == big, str(w.size().toTuple()))
     w.transform("girar", 90)
     yield 700
     tall = w.size().toTuple()
     avail = w.screen().availableGeometry()
     inside = avail.contains(w.frameGeometry())
-    check("REQ-37-11 al girar 90° la ventana queda vertical y entra en la pantalla", w.video.height() > w.video.width() * 1.2
+    check("REQ-37-11 al girar 90° la ventana queda vertical y entra en la pantalla", w.video.height() > w.video.width()
+          and abs(w.width() - max(g.MIN_W, w.height() * 3 / 4)) <= 1
           and inside, f"{tall} {w.frameGeometry().getRect()}")
     w.transform("girar", 90)
     yield 700
-    check("REQ-37-11 al girar otra vez vuelve al tamaño del principio", (w.width(), w.height()) == (1200, 900), str(w.size().toTuple()))
+    check("REQ-37-11 al girar otra vez vuelve al tamaño del principio", (w.width(), w.height()) == big, str(w.size().toTuple()))
     w.showMaximized()
     yield 600
     m0 = w.size()
