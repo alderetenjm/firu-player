@@ -450,8 +450,8 @@ at(rev, 1000)
 
 def ca17():
     w.show_about()
-    check("CA-17 Acerca de: versión 3.6 beta y fecha y hora de compilación",
-          about and "3.6 beta" in about[0] and "Compilado" in about[0], about[0][-60:] if about else "")
+    check("CA-17 Acerca de: versión 3.7 beta y fecha y hora de compilación",
+          about and "3.7 beta" in about[0] and "Compilado" in about[0], about[0][-60:] if about else "")
 at(ca17, 3000)
 
 def finish():

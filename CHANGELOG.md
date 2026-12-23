@@ -1,5 +1,30 @@
 # Changelog
 
+## [3.7 beta] - 2026-12-22
+
+Arreglos del feedback del usuario sobre la 3.6 beta (16/12), con las decisiones de Juan Manuel del 22/12. Requisitos y
+criterios: `docs/requisitos/REQUISITOS-3.7.md`.
+
+### Arreglado
+- **Notas como subtítulo**: al reproducir, una nota de 1 cuadro casi nunca llegaba a verse (el reloj de la pantalla la
+  salteaba). Ahora queda 0,8 s o hasta la nota siguiente; en pausa sigue exacta en su cuadro (REQ-37-01).
+- **Enter en una casilla** de número o de texto sólo confirma esa casilla: ya no cierra Recortar ni Preferencias, ni
+  aprieta «Plano» o «Apagar» en el ecualizador (REQ-37-04).
+- **Preferencias** nunca es más alta que la pantalla: cada pestaña tiene su barra de desplazamiento (REQ-37-08).
+- **«Hasta el final»** tiene su propio renglón en el panel de notas (REQ-37-02).
+- **Recortar bordes**: se pueden escribir hasta 4 cifras; si se pasa, baja al máximo y lo dice al lado (REQ-37-05).
+- **Borde rojo del modo dibujo**: se vuelve a pintar al entrar y al cambiar la imagen; queda anotado en la bitácora si se
+  pintó (REQ-37-03).
+
+### Cambiado
+- **Vista previa del recorte**: el video queda del mismo tamaño y lo que se saca se ve oscurecido (REQ-37-10).
+- **La ventana se ajusta sola** al girar, recortar o deshacerlo, con la imagen a la misma escala y sin saltar al centro;
+  maximizada o en pantalla completa no se toca (REQ-37-11).
+- El submenú se llama **«Girar, espejar y recortar»**; en inglés, el botón de recortar dice **«Crop»** y ya no «Trim»; cada
+  candado lleva una flecha (↕ o ↔) (REQ-37-06, 07).
+- En la lista de notas, el rango va sin «cuadros»: «96–160» (REQ-37-09).
+- La bitácora anota la resolución de la pantalla y qué se eligió hacer con las notas al exportar (REQ-37-12).
+
 ## [3.6 beta] - 2026-12-14
 
 Feedback del usuario sobre la 3.5 beta (11/12) y pedidos viejos de sonido y recorte, con las decisiones de Juan Manuel

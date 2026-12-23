@@ -1,4 +1,4 @@
-# FiruPlayer 3.5 beta
+# FiruPlayer 3.7 beta
 
 Reproductor y editor liviano estilo QuickTime. Se hizo junto a un usuario real y ahora lo puede usar cualquiera: la primera vez abre un
 asistente con configuración rápida y un recorrido. (Antes se llamaba GabyPlayer: el instalador
@@ -14,9 +14,23 @@ Usa el mismo modo que Windows (claro u oscuro) y cambia solo si lo cambiás en C
    Esta vez baja también `ffprobe.exe` (lo necesita para leer los videos) y pone el ícono.
 4. El programa queda en `dist\FiruPlayer\FiruPlayer.exe`.
 
-(Lo normal es instalarlo con **`Instalar.FiruPlayer.3.5.beta.exe`** (o el `.cmd`), que no necesita nada de esto: instala,
+(Lo normal es instalarlo con **`Instalar.FiruPlayer.3.7.beta.exe`** (o el `.cmd`), que no necesita nada de esto: instala,
 o si ya está instalado lo actualiza en la misma carpeta. Para armar el `.exe`: `sh instalador/armar_exe.sh`, que
 necesita python3 y NSIS.)
+
+## Novedades de la 3.7 beta
+
+- **Recortar bordes**: el video queda del mismo tamaño y lo que se saca se ve oscurecido hasta confirmar.
+- La ventana se ajusta sola al girar o recortar.
+- Enter en una casilla sólo confirma el número. Preferencias entra siempre en la pantalla.
+- Las notas de 1 cuadro se ven al reproducir el video exportado.
+
+## Novedades de la 3.6 beta
+
+- **Exportar en segundo plano**, con varias exportaciones en fila.
+- **Recortar bordes**, volumen por encima de 100 %, ecualizador y desfase de audio.
+- Modo dibujo con borde rojo y aviso; Enter termina la nota y Tab cambia de modo.
+- Pegar con un tramo marcado lo reemplaza.
 
 ## Novedades de la 3.5 beta
 
